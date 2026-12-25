@@ -1,5 +1,6 @@
 #! This script defines the core components of Netbase.  
 
+@load base/frameworks/notice
 @load base/utils/directions-and-hosts 
 # @load user_custom/flow_labels   # Add me later... 
 
@@ -142,13 +143,71 @@ export {
     ## outside of Site::local_nets.
     global is_internal: function(ip: addr): bool;
 
+    redef enum Notice::Type += {
+        ## The time in the packets ran ahead of the clock of the machine, by more than
+        ## Netbase::max_clock_lead.
+        Clock_Ahead
+    };
+
+    ## How far the time in the packets may be ahead of the clock of the machine. Zeek takes its
+    ## own time from the packets and never sets it back. After a single packet from the far
+    ## future, for example from a damaged capture file, all others seem to be long overdue, and
+    ## Zeek takes every one of them for a connection of its own until it is restarted. Netbase
+    ## raises a notice as soon as that concerns a monitored host, and makes no more observations
+    ## from such packets.
+    const max_clock_lead: interval = 5 mins &redef;
+
+    ## Whether the packets are too far ahead of the clock.
+    global is_clock_ahead: function(): bool;
+
+    ## The time to log things with: that of the packets, or the clock while they are too far
+    ## ahead of it.
+    global log_time: function(): time;
+
     ## Function to calculate PCR using the provided counts which are presumably 
     ## originator bytes (o) and responder bytes (r)
     global calc_pcr: function(o: count, r: count): double;
 }
 
+function is_clock_ahead(): bool
+    {
+    return network_time() - current_time() > max_clock_lead;
+    }
+
+function log_time(): time
+    {
+    return is_clock_ahead() ? current_time() : network_time();
+    }
+
+# Set once there was a notice about the clock.
+global clock_reported = F;
+
+function report_clock()
+    {
+    if ( clock_reported )
+        return;
+
+    clock_reported = T;
+    NOTICE([$note=Clock_Ahead, $ts=current_time(), $identifier=cat(getpid()),
+            $msg=fmt("Packets have set Zeek's time to %s UTC, ahead of the clock, and it never goes back. This process now takes every packet for a connection of its own, so Netbase stops observing here. Restart it.",
+                     strftime("%Y-%m-%d %H:%M:%S", network_time())),
+            $sub=fmt("process %d", getpid())]);
+
+    # Zeek empties its buffers from time to time, but there is no time that passes any more.
+    Log::flush(Notice::LOG);
+@ifdef ( Broker::flush_logs )
+    Broker::flush_logs();
+@endif
+    }
+
 function SEND(ip: addr, obs: set[observable])
     {
+    if ( is_clock_ahead() )
+        {
+        report_clock();
+        return;
+        }
+
     # Software::register runs on a proxy, the one that all other observables of the host go to
     # as well. They have to stay there: publish_hrw never picks the node it is called on, so
     # another proxy would start a second observation of the same host.
@@ -250,7 +309,7 @@ function update_numstats(rec: numstats, value: double): numstats
 function close_obs(data: table[addr] of observation, idx: addr): interval 
     {
     # Set the endtime 
-    data[idx]$endtime = network_time();
+    data[idx]$endtime = log_time();
 
     # Event for handling by other scripts to update fields 
     # before the observation is logged 
