@@ -14,6 +14,10 @@ export {
 
 event ftp_reply(c: connection, code: count, msg: string, cont_resp: bool)
     {
+    # Only count the last line of a reply.
+    if ( cont_resp )
+        return;
+
     local orig = c$id$orig_h;
     local resp = c$id$resp_h;
     local pkg = observables();;

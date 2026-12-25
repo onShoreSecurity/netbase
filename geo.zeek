@@ -25,7 +25,7 @@ hook Netbase::customize_obs(ip: addr, obs: table[addr] of observation)
 
 # For outbound flows, record the GeoIP country and ASN of the external peer.
 # Requires Zeek's GeoIP support (libmaxminddb) and configured MMDB databases;
-# when unavailable these lookups simply return empty results and nothing is added.
+# when unavailable these lookups return records without the fields and nothing is added.
 event connection_state_remove(c: connection) &priority=2
     {
     if ( ! c?$id )
@@ -45,7 +45,7 @@ event connection_state_remove(c: connection) &priority=2
         add pkg[orig][[$name="ext_country", $val=loc$country_code]];
 
     local as_info = lookup_autonomous_system(resp);
-    if ( as_info$number != 0 )
+    if ( as_info?$number && as_info$number != 0 )
         add pkg[orig][[$name="ext_asn", $val=cat(as_info$number)]];
 
     if ( |pkg[orig]| > 0 )

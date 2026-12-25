@@ -18,7 +18,7 @@ export {
     };
 
     ## TLS/SSL protocol versions considered deprecated/weak.
-    const tls_old_versions: set[string] = { "SSLv2", "SSLv3", "TLSv10", "TLSv11" } &redef;
+    const tls_old_versions: set[string] = { "SSLv2", "SSLv3", "TLSv10", "TLSv11", "DTLSv10" } &redef;
 }
 
 # Initialize the cardinality set when an observation record is created.
