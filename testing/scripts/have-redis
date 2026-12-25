@@ -1,0 +1,4 @@
+#!/bin/sh
+# Succeeds if Zeek has the Redis storage backend with our fixes and there is a Redis server to run.
+
+zeek -NN Zeek::Storage_Backend_Redis 2>/dev/null | grep REDIS_FIXED && command -v redis-server && command -v redis-cli

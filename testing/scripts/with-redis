@@ -1,0 +1,12 @@
+#!/bin/sh
+# with-redis COMMAND...: run COMMAND while there is an empty Redis server on port $REDIS_PORT,
+# for no more than 40 seconds. $REDIS_ARGS are further arguments for the server.
+
+port=${REDIS_PORT%/tcp}
+redis-server --port "$port" --save "" $REDIS_ARGS >redis.log &
+trap 'kill $!; wait $!' EXIT
+while sleep 0.1; do
+    kill -0 $! || { cat redis.log >&2; exit 1; }
+    redis-cli -p "$port" ping >/dev/null 2>&1 && break
+done
+timeout -k 5 40 "$@"

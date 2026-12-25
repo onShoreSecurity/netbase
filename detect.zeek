@@ -50,9 +50,10 @@ export {
     } &redef;
 
     ## Upper bound on first-seen checks per dimension per observation. Bounds the
-    ## Redis operations a single noisy host can trigger in one interval. When a
-    ## dimension is truncated the fact is logged via Reporter so the cap is never
-    ## silent.
+    ## Redis operations a single noisy host can trigger in one interval. Values that need
+    ## no query (known to this worker already, or suppressed) do not count, so a host that
+    ## always has more values than this gets through all of them over a few intervals. When
+    ## a dimension is truncated the fact is logged via Reporter so the cap is never silent.
     const max_checks_per_dimension: count = 100 &redef;
 }
 
@@ -72,8 +73,8 @@ function check_set(ip: addr, dimension: string, values: set[string])
             break;
             }
 
-        Netbase::check_first_seen(ip, dimension, v);
-        ++n;
+        if ( Netbase::check_first_seen(ip, dimension, v) )
+            ++n;
         }
     }
 
@@ -135,9 +136,17 @@ event Netbase::first_seen(ip: addr, dimension: string, value: string)
         }
 
     NOTICE([$note=nt,
+            $ts=log_time(),
             $msg=msg,
             $src=ip,
             # Identifier drives Zeek's native suppression, in addition to the
             # baseline store already making this a once-ever event per host.
             $identifier=fmt("%s|%s=%s", ip, dimension, value)]);
+    }
+
+# These values are in the baseline now and will not be reported again. So do not leave the notices
+# in Zeek's buffer, where they would wait for more packets and get lost if Zeek is killed.
+event Netbase::first_seen_done()
+    {
+    Log::flush(Notice::LOG);
     }
