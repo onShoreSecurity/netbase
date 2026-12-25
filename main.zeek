@@ -101,9 +101,12 @@ export {
     ## Event used by publish_hrw to invoke handling on the receiving node. 
     global add_observables: event(ip: addr, pkg: set[observable]);
 
-    ## Patern describing IP addresses that should never be monitored; e.g. broadcast 
-    ## and multicast addresses that might fall within monitored networks. 
-    # const excluded_hosts: pattern = /^255\.|\.255$|^2[23][0-9]\.|/;
+    ## Addresses that never belong to a host, although they might fall within monitored
+    ## networks: unspecified, multicast and broadcast.  The broadcast address of a subnet,
+    ## such as 10.1.0.255, has to be added here if it should not count as an internal peer.
+    const non_host_addrs: set[subnet] = {
+        0.0.0.0/32, 224.0.0.0/4, 255.255.255.255/32, [::]/128, [ff00::]/8
+    } &redef;
 
     ## List of subnets that contain critical assets.  Hosts or subnets defined in the list
     ## will be monitored in addition to those that match the monitoring mode. 
@@ -114,11 +117,12 @@ export {
     ## Enum that defines the available monitoring modes.  Observations will be made and 
     ## logged for IP's that match this type.
     type mode: enum {
-        ## Make observations for any IP within a non-routable RFC 1918 address range. 
+        ## Make observations for any IP within Site::private_address_space, i.e. the
+        ## RFC 1918 ranges and other address space that is not globally reachable.
         PRIVATE_NETS,
         ## Make observations for any IP within a Site::local_nets subnet. 
         LOCAL_NETS,
-        ## Make observations for any IP within a Site:local_nets or Site::local_neighbors subnets.  
+        ## Make observations for any IP within a Site::local_nets or Site::neighbor_nets subnet.
         LOCAL_AND_NEIGHBORS
     };
 
@@ -128,6 +132,15 @@ export {
 
     ## Function to determine if observations should be made for the given IP address. 
     global is_monitored: function(ip: addr): bool;
+
+    ## Function to determine if an endpoint of a connection is a monitored host that took part
+    ## in it.  An address that never sent a packet might not even exist: without this check
+    ## a scan of an empty network would create an observation for each address in it.
+    global is_active: function(ip: addr, ep: endpoint): bool;
+
+    ## Function to determine if a peer counts as internal. Monitored hosts do, even those
+    ## outside of Site::local_nets.
+    global is_internal: function(ip: addr): bool;
 
     ## Function to calculate PCR using the provided counts which are presumably 
     ## originator bytes (o) and responder bytes (r)
@@ -154,7 +167,7 @@ event log_observation(obs: observation) &priority=-10
 ## Function to determine if observations should be made for a given IP
 function is_monitored(ip: addr): bool
     {
-    if (/^255\.|\.255$/ in cat(ip) )
+    if ( ip in non_host_addrs )
         return F;
 
     switch monitoring_mode {
@@ -177,6 +190,16 @@ function is_monitored(ip: addr): bool
         return T;
     
     return F;
+    }
+
+function is_active(ip: addr, ep: endpoint): bool
+    {
+    return ( ! ep?$num_pkts || ep$num_pkts > 0 ) && is_monitored(ip);
+    }
+
+function is_internal(ip: addr): bool
+    {
+    return Site::is_local_addr(ip) || is_monitored(ip);
     }
 
 # Update stats for a given number value

@@ -5,11 +5,11 @@ module Netbase;
 
 export {
     redef record Netbase::observation += {
-        ## Unique countries (ISO codes) of external peers this host communicated with
+        ## Unique countries (ISO codes) of external hosts this host connected to
         ext_countries: set[string] &optional;
         ## Cardinality of ext_countries
         ext_country_cnt: count &default=0 &log;
-        ## Unique autonomous systems (ASNs) of external peers this host communicated with
+        ## Unique autonomous systems (ASNs) of external hosts this host connected to
         ext_asns: set[string] &optional;
         ## Cardinality of ext_asns
         ext_asn_cnt: count &default=0 &log;
@@ -34,7 +34,7 @@ event connection_state_remove(c: connection) &priority=2
     local orig = c$id$orig_h;
     local resp = c$id$resp_h;
 
-    if ( ! id_matches_direction(c$id, OUTBOUND) || ! Netbase::is_monitored(orig) )
+    if ( ! Netbase::is_active(orig, c$orig) || Netbase::is_internal(resp) || resp in non_host_addrs )
         return;
 
     local pkg = observables();

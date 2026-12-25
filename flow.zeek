@@ -179,10 +179,20 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
 
     local rp = port_to_count(c$id$resp_p); 
 
+    # Zeek has "ports" for ICMP and other protocols without ports, too.
+    local has_ports = get_port_transport_proto(c$id$resp_p) == tcp ||
+                      get_port_transport_proto(c$id$resp_p) == udp;
+
+    # Flows to multicast or broadcast addresses have no peer to speak of. They only count
+    # as connections.
+    local has_peer = resp !in non_host_addrs;
+
     #  Internal -> external flow?
-    if ( id_matches_direction(c$id, OUTBOUND) && do_orig )
+    if ( do_orig && has_peer && ! is_internal(resp) )
         {
-        add pkg[orig][[$name="ext_ports", $val=cat(c$id$resp_p)]];
+        if ( has_ports )
+            add pkg[orig][[$name="ext_ports", $val=cat(c$id$resp_p)]];
+
         add pkg[orig][[$name="ext_hosts", $val=cat(c$id$resp_h)]];
         add pkg[orig][[$name="out_orig_conns"]];
 
@@ -221,13 +231,13 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
         if ( c?$service && |c$service| > 0 )
             add pkg[orig][[$name="out_to_service"]];
             
-        if ( rp >= 1024)
+        if ( has_ports && rp >= 1024 )
             add pkg[orig][[$name="out_to_highports"]];
-        else if ( rp < 1024 ) 
+        else if ( has_ports && rp < 1024 )
             add pkg[orig][[$name="out_to_lowports"]];
         }   
     # Internal -> internal flow?
-    else if ( addr_matches_host(orig,LOCAL_HOSTS) && addr_matches_host(resp,LOCAL_HOSTS) )
+    else if ( has_peer && is_internal(orig) && is_internal(resp) )
         {
         if ( do_resp )
             {
@@ -237,7 +247,9 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
 
         if ( do_orig )
             {
-            add pkg[orig][[$name="int_ports", $val=cat(c$id$resp_p)]];
+            if ( has_ports )
+                add pkg[orig][[$name="int_ports", $val=cat(c$id$resp_p)]];
+
             add pkg[orig][[$name="int_hosts", $val=cat(resp)]];
             add pkg[orig][[$name="int_orig_conns"]];
 
@@ -284,18 +296,18 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
                     }
                 }
              
-            if ( rp >= 1024)
+            if ( has_ports && rp >= 1024 )
                 {
                 add pkg[orig][[$name="int_to_highports"]];
                 }
-            else if ( rp < 1024 ) 
+            else if ( has_ports && rp < 1024 )
                 {
                 add pkg[orig][[$name="int_to_lowports"]];
                 }
             }
         }
     # External -> internal flow?
-    else if ( id_matches_direction(c$id, INBOUND) && do_resp )
+    else if ( do_resp && ! is_internal(orig) )
         {
         add pkg[resp][[$name="inbound_server_conns"]];
         add pkg[resp][[$name="ext_clients", $val=cat(orig)]];
@@ -620,12 +632,5 @@ event connection_state_remove(c: connection)
     if ( ! c?$id )
         return;
     
-    Netbase::get_flow_obs(c, Netbase::is_monitored(c$id$orig_h), Netbase::is_monitored(c$id$resp_h));
+    Netbase::get_flow_obs(c, Netbase::is_active(c$id$orig_h, c$orig), Netbase::is_active(c$id$resp_h, c$resp));
     }
-
-
-
-
-
-
-

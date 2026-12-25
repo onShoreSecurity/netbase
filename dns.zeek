@@ -56,7 +56,8 @@ event DNS::log_dns(rec: DNS::Info)
     local resp = rec$id$resp_h;     # resolver / server
 
     local do_orig = Netbase::is_monitored(orig);
-    local do_resp = Netbase::is_monitored(resp);
+    # Without a response code there was no answer, so there may be no server either.
+    local do_resp = rec?$rcode && Netbase::is_monitored(resp);
 
     if ( ! do_orig && ! do_resp )
         return;
@@ -71,7 +72,7 @@ event DNS::log_dns(rec: DNS::Info)
         # Track the unique query name, bucketed by whether the resolver is local.
         if ( rec?$query && rec$query != "" )
             {
-            if ( addr_matches_host(resp, LOCAL_HOSTS) )
+            if ( is_internal(resp) || resp in non_host_addrs )
                 add pkg[orig][[$name="dns_int_rrs", $val=rec$query]];
             else
                 add pkg[orig][[$name="dns_ext_rrs", $val=rec$query]];
