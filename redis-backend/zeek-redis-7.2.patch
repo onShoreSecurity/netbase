@@ -1,0 +1,172 @@
+Fixes for the Redis storage backend of Zeek 7.2, against the source of 7.2.2. They are the ones of
+zeek-redis.patch, which explains them. Here, the thread that deletes what has expired does run, so a
+single process that got a packet from the far future emptied the baseline of all of them.
+
+One fix is only needed here: while Zeek waits for Redis, it gives up after 5 seconds, like Zeek 8.0
+does by default. Without that it would wait forever for a Redis that hangs.
+
+build.sh applies them. To apply them to the source of a Zeek you build yourself:
+patch -p1 <zeek-redis-7.2.patch
+
+--- a/src/storage/backend/redis/Plugin.cc
++++ b/src/storage/backend/redis/Plugin.cc
+@@ -12,6 +12,9 @@
+     plugin::Configuration Configure() override {
+         AddComponent(new storage::BackendComponent("REDIS", backend::redis::Redis::Instantiate));
+ 
++        // The same backend under a second name, which tells scripts that it has these fixes.
++        AddComponent(new storage::BackendComponent("REDIS_FIXED", backend::redis::Redis::Instantiate));
++
+         plugin::Configuration config;
+         config.name = "Zeek::Storage_Backend_Redis";
+         config.description = "Redis backend for storage framework";
+--- a/src/storage/backend/redis/Redis.cc
++++ b/src/storage/backend/redis/Redis.cc
+@@ -214,6 +214,19 @@
+     rpe->writing = 0;
+ }
+ 
++/**
++ * Callback from hiredis right before it closes the socket, which it does by itself when a
++ * connection fails or gets lost. The main loop has to let go of the descriptor first.
++ *
++ * @param privdata Private data passed back to the callback when it fires. We use this to
++ * get access to the redis backend object.
++ */
++void redisCleanup(void* privdata) {
++    redisDelRead(privdata);
++    redisDelWrite(privdata);
++    redisPollCleanup(privdata);
++}
++
+ // Creates a unique_lock based on a condition against a mutex. This is used to
+ // conditionally lock the expire_mutex. We only need to do it while reading
+ // pcaps. The only thread contention happens during Expire(), which only happens
+@@ -228,7 +241,7 @@
+ 
+ namespace zeek::storage::backend::redis {
+ 
+-constexpr char REQUIRED_VERSION[] = "6.2.0";
++constexpr char REQUIRED_VERSION[] = "6.0.0";
+ 
+ storage::BackendPtr Redis::Instantiate() { return make_intrusive<Redis>(); }
+ 
+@@ -300,6 +313,10 @@
+     redisAsyncSetConnectCallback(async_ctx, redisOnConnect);
+     redisAsyncSetDisconnectCallback(async_ctx, redisOnDisconnect);
+ 
++    // As the default of operation_timeout in Zeek 8.
++    struct timeval op_timeout = {5, 0};
++    redisAsyncSetTimeout(async_ctx, op_timeout);
++
+     // redisAsyncSetConnectCallback sets the flag in the redisPollEvent for writing
+     // so we can add this to our loop as well.
+     zeek::iosource_mgr->RegisterFd(async_ctx->c.fd, this, zeek::iosource::IOSource::WRITE);
+@@ -318,6 +335,7 @@
+     async_ctx->ev.delRead = redisDelRead;
+     async_ctx->ev.addWrite = redisAddWrite;
+     async_ctx->ev.delWrite = redisDelWrite;
++    async_ctx->ev.cleanup = redisCleanup;
+ 
+     return {ReturnCode::IN_PROGRESS};
+ }
+@@ -360,13 +378,14 @@
+         return {ReturnCode::SERIALIZATION_FAILED, "Failed to serialize value"};
+ 
+     int status;
+-    // Use built-in expiration if reading live data, since time will move
+-    // forward consistently. If reading pcaps, we'll do something else.
+-    if ( expiration_time > 0.0 && ! zeek::run_state::reading_traces ) {
+-        format.append(" PXAT %" PRIu64);
++    // Leave the expiration to Redis, also while reading pcaps. It counts from now on, by the
++    // clock of Redis, so that a wrong time in a packet can neither end nor prolong it.
++    if ( expiration_time > 0.0 ) {
++        format.append(" PX %" PRIu64);
+         status = redisAsyncCommand(async_ctx, redisPut, cb, format.c_str(), key_prefix.data(), key_data->data(),
+                                    key_data->size(), val_data->data(), val_data->size(),
+-                                   static_cast<uint64_t>(expiration_time * 1e3));
++                                   static_cast<uint64_t>(
++                                       std::max((expiration_time - zeek::run_state::network_time) * 1e3, 1.0)));
+     }
+     else
+         status = redisAsyncCommand(async_ctx, redisPut, cb, format.c_str(), key_prefix.data(), key_data->data(),
+@@ -377,22 +396,6 @@
+ 
+     ++active_ops;
+ 
+-    // If reading pcaps insert into a secondary set that's ordered by expiration
+-    // time that gets checked by Expire().
+-    if ( expiration_time > 0.0 && zeek::run_state::reading_traces ) {
+-        format = "ZADD %s_expire";
+-        if ( ! overwrite )
+-            format.append(" NX");
+-        format += " %f %b";
+-
+-        status = redisAsyncCommand(async_ctx, redisZADD, NULL, format.c_str(), key_prefix.data(), expiration_time,
+-                                   key_data->data(), key_data->size());
+-        if ( connected && status == REDIS_ERR )
+-            return {ReturnCode::OPERATION_FAILED, util::fmt("ZADD operation failed: %s", async_ctx->errstr)};
+-
+-        ++active_ops;
+-    }
+-
+     return {ReturnCode::IN_PROGRESS};
+ }
+ 
+@@ -449,9 +452,8 @@
+ }
+ 
+ void Redis::DoExpire(double current_network_time) {
+-    // Expiration is handled natively by Redis if not reading traces.
+-    if ( ! connected || ! zeek::run_state::reading_traces )
+-        return;
++    // Expiration is handled natively by Redis, see DoPut().
++    return;
+ 
+     auto locked_scope = conditionally_lock(zeek::run_state::reading_traces, expire_mutex);
+ 
+@@ -590,6 +592,12 @@
+     DBG_LOG(DBG_STORAGE, "Redis backend: info event");
+     --active_ops;
+ 
++    if ( ! reply ) {
++        CompleteCallback(open_cb, {ReturnCode::CONNECTION_FAILED,
++                                   util::fmt("Connection lost while opening: %s", async_ctx->errstr)});
++        return;
++    }
++
+     auto lines = util::split(std::string{reply->str}, "\r\n");
+ 
+     OperationResult res = {ReturnCode::CONNECTION_FAILED};
+@@ -651,6 +659,9 @@
+         DBG_LOG(DBG_STORAGE, "Redis backend: connection failed: %s err=%d", async_ctx->errstr, async_ctx->err);
+         CompleteCallback(open_cb,
+                          {ReturnCode::CONNECTION_FAILED, util::fmt("Connection failed: %s", async_ctx->errstr)});
++
++        // hiredis frees the context as soon as this returns.
++        async_ctx = nullptr;
+     }
+ 
+     // TODO: we could attempt to reconnect here
+@@ -679,9 +690,10 @@
+ void Redis::ProcessFd(int fd, int flags) {
+     auto locked_scope = conditionally_lock(zeek::run_state::reading_traces, expire_mutex);
+ 
+-    if ( (flags & IOSource::ProcessFlags::READ) != 0 )
++    // The first of these can find the connection closed, and frees the context then.
++    if ( async_ctx && (flags & IOSource::ProcessFlags::READ) != 0 )
+         redisAsyncHandleRead(async_ctx);
+-    if ( (flags & IOSource::ProcessFlags::WRITE) != 0 )
++    if ( async_ctx && (flags & IOSource::ProcessFlags::WRITE) != 0 )
+         redisAsyncHandleWrite(async_ctx);
+ }
+ 
+@@ -696,7 +708,7 @@
+ }
+ 
+ void Redis::DoPoll() {
+-    while ( active_ops > 0 )
++    while ( active_ops > 0 && async_ctx )
+         int status = redisPollTick(async_ctx, 0.5);
+ }
+ 
