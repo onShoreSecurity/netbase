@@ -13,6 +13,13 @@
 
 module Netbase;
 
+# Since 9.0, Zeek only reports the same software once in 10 minutes. That would leave it out of
+# every other observation of a host that keeps using it. This turns the cache off for the whole
+# software framework, so that it works as before 9.0.
+@ifdef ( Software::found_cache_interval )
+redef Software::found_cache_interval = 0 secs;
+@endif
+
 export {
 
     redef record Netbase::observation += {
@@ -89,6 +96,11 @@ event Software::register(info: Software::Info)
 
 event Software::version_change(old: Software::Info, new: Software::Info)
     {
+    # Since 9.0, this event also fires for another program of the same name and version,
+    # e.g. a second browser that has the User-Agent of Chrome in its own.
+    if ( Software::cmp_versions(old$version, new$version) == 0 )
+        return;
+
     # observe app updates
     if ( ! new?$host || ! Netbase::is_monitored(new$host) )
         return;

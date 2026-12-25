@@ -149,8 +149,13 @@ export {
 
 function SEND(ip: addr, obs: set[observable])
     {
-    Cluster::publish_hrw(Cluster::proxy_pool, ip, add_observables, ip, obs);
-    event Netbase::add_observables(ip, obs);         
+    # Software::register runs on a proxy, the one that all other observables of the host go to
+    # as well. They have to stay there: publish_hrw never picks the node it is called on, so
+    # another proxy would start a second observation of the same host.
+    if ( Cluster::is_enabled() && Cluster::local_node_type() != Cluster::PROXY )
+        Cluster::publish_hrw(Cluster::proxy_pool, ip, add_observables, ip, obs);
+    else
+        event Netbase::add_observables(ip, obs);
     }
 
 # Event called when its time to write an observation to the log stream. 
