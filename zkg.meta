@@ -6,4 +6,4 @@ description = Netbase (Network Baseliner): a device-centric Zeek framework that 
 tags = zeek, baselining, anomaly detection, profiling, network security monitoring
 test_command = cd testing && btest -d
 depends =
-  zeek >=4.0.0
+  zeek >=5.0.0
