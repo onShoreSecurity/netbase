@@ -1,0 +1,7 @@
+#!/bin/sh
+# rows LOG FIELD...: print these fields of a log, sorted, below a line with their names.
+
+log=$1
+shift
+echo "$@"
+zeek-cut "$@" <"$log" | LC_ALL=C sort

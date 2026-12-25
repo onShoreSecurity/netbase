@@ -27,9 +27,9 @@ export {
         dns_nxdomain_rcvd: count &default=0 &log;
         ## Count of NXDOMAIN responses this host returned as a server
         dns_nxdomain_sent: count &default=0 &log;
-        ## Count of rejected queries this host returned as a server
+        ## Count of queries this host refused as a server (REFUSED)
         dns_rej_sent: count &default=0 &log;
-        ## Count of rejected queries this host received as a client
+        ## Count of queries of this host that a server refused (REFUSED)
         dns_rej_rcvd: count &default=0 &log;
         ## Container for query-name length stats (chars) for names this host looked up
         dns_qname_len: Netbase::numstats &default=Netbase::numstats();
@@ -41,9 +41,10 @@ export {
         dns_txt_queries: count &default=0 &log;
     };
 
-    # rcode 0 = NOERROR, 3 = NXDOMAIN
+    # rcode 0 = NOERROR, 3 = NXDOMAIN, 5 = REFUSED
     const dns_noerror: count = 0 &redef;
     const dns_nxdomain: count = 3 &redef;
+    const dns_refused: count = 5 &redef;
 }
 
 # Handle the final, summarized DNS transaction log event.
@@ -56,7 +57,8 @@ event DNS::log_dns(rec: DNS::Info)
     local resp = rec$id$resp_h;     # resolver / server
 
     local do_orig = Netbase::is_monitored(orig);
-    local do_resp = Netbase::is_monitored(resp);
+    # Without a response code there was no answer, so there may be no server either.
+    local do_resp = rec?$rcode && Netbase::is_monitored(resp);
 
     if ( ! do_orig && ! do_resp )
         return;
@@ -71,7 +73,7 @@ event DNS::log_dns(rec: DNS::Info)
         # Track the unique query name, bucketed by whether the resolver is local.
         if ( rec?$query && rec$query != "" )
             {
-            if ( addr_matches_host(resp, LOCAL_HOSTS) )
+            if ( is_internal(resp) || resp in non_host_addrs )
                 add pkg[orig][[$name="dns_int_rrs", $val=rec$query]];
             else
                 add pkg[orig][[$name="dns_ext_rrs", $val=rec$query]];
@@ -86,7 +88,7 @@ event DNS::log_dns(rec: DNS::Info)
         if ( rec?$rcode && rec$rcode == dns_nxdomain )
             add pkg[orig][[$name="dns_nxdomain_rcvd"]];
 
-        if ( rec$rejected )
+        if ( rec?$rcode && rec$rcode == dns_refused )
             add pkg[orig][[$name="dns_rej_rcvd"]];
         }
 
@@ -95,7 +97,8 @@ event DNS::log_dns(rec: DNS::Info)
         {
         pkg[resp] = set([$name="dns_as_server"]);
 
-        if ( rec?$rcode && rec$rcode == dns_noerror )
+        # Zeek only knows the AA bit of replies that contain an answer.
+        if ( rec?$rcode && rec$rcode == dns_noerror && rec?$answers )
             {
             if ( rec?$AA && rec$AA )
                 add pkg[resp][[$name="dns_auth_answers"]];
@@ -106,7 +109,7 @@ event DNS::log_dns(rec: DNS::Info)
         if ( rec?$rcode && rec$rcode == dns_nxdomain )
             add pkg[resp][[$name="dns_nxdomain_sent"]];
 
-        if ( rec$rejected )
+        if ( rec?$rcode && rec$rcode == dns_refused )
             add pkg[resp][[$name="dns_rej_sent"]];
         }
 

@@ -35,10 +35,11 @@ export {
 
     ## Returns the union of all static labels that apply to the given IP.
     global labels_for: function(ip: addr): set[string];
-
-    ## Input-framework event used to (re)load CIDR label rows.
-    global read_cidr_label: event(desc: Input::EventDescription, t: Input::Event, r: Netbase::CidrLabelLine);
 }
+
+# Rows of cidr_labels_file. Kept apart from the labels set via redef, so that a line taken
+# out of the file is gone here as well.
+global file_cidr_labels: set[subnet, string] = set();
 
 function labels_for(ip: addr): set[string]
     {
@@ -51,40 +52,48 @@ function labels_for(ip: addr): set[string]
                 add out[l];
             }
         }
+
+    for ( [cidr, row] in file_cidr_labels )
+        {
+        if ( ip in cidr )
+            {
+            local parts = split_string(row, /,/);
+            for ( i in parts )
+                {
+                if ( strip(parts[i]) != "" )
+                    add out[strip(parts[i])];
+                }
+            }
+        }
+
     return out;
     }
 
-# Apply static labels at observation creation time so every logged row carries
-# the device's role/site/etc. This is what enables peer-group comparison later.
+# Initialize the sets when an observation record is created.
 hook Netbase::customize_obs(ip: addr, obs: table[addr] of observation)
     {
-    obs[ip]$ip_labels = labels_for(ip);
+    obs[ip]$ip_labels = set();
     obs[ip]$flow_labels = set();
     }
 
-# Merge a CIDR label row from the input file into the cidr_labels table.
-event Netbase::read_cidr_label(desc: Input::EventDescription, t: Input::Event, r: CidrLabelLine)
+# Apply static labels as the observation is logged so every row carries the device's
+# role/site/etc. This is what enables peer-group comparison later. The first observations
+# are created before Zeek has read cidr_labels_file.
+event Netbase::log_observation(obs: observation)
     {
-    if ( r$cidr !in cidr_labels )
-        cidr_labels[r$cidr] = set();
-
-    local parts = split_string(r$labels, /,/);
-    for ( i in parts )
-        {
-        if ( parts[i] != "" )
-            add cidr_labels[r$cidr][parts[i]];
-        }
+    for ( l in labels_for(obs$address) )
+        add obs$ip_labels[l];
     }
 
 event zeek_init()
     {
     if ( cidr_labels_file != "" )
         {
-        Input::add_event([$source=cidr_labels_file,
+        Input::add_table([$source=cidr_labels_file,
                           $reader=Input::READER_ASCII,
                           $mode=Input::REREAD,
                           $name="netbase_cidr_labels",
-                          $fields=CidrLabelLine,
-                          $ev=Netbase::read_cidr_label]);
+                          $idx=CidrLabelLine,
+                          $destination=file_cidr_labels]);
         }
     }

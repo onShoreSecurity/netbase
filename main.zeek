@@ -1,5 +1,6 @@
 #! This script defines the core components of Netbase.  
 
+@load base/frameworks/notice
 @load base/utils/directions-and-hosts 
 # @load user_custom/flow_labels   # Add me later... 
 
@@ -101,9 +102,12 @@ export {
     ## Event used by publish_hrw to invoke handling on the receiving node. 
     global add_observables: event(ip: addr, pkg: set[observable]);
 
-    ## Patern describing IP addresses that should never be monitored; e.g. broadcast 
-    ## and multicast addresses that might fall within monitored networks. 
-    # const excluded_hosts: pattern = /^255\.|\.255$|^2[23][0-9]\.|/;
+    ## Addresses that never belong to a host, although they might fall within monitored
+    ## networks: unspecified, multicast and broadcast.  The broadcast address of a subnet,
+    ## such as 10.1.0.255, has to be added here if it should not count as an internal peer.
+    const non_host_addrs: set[subnet] = {
+        0.0.0.0/32, 224.0.0.0/4, 255.255.255.255/32, [::]/128, [ff00::]/8
+    } &redef;
 
     ## List of subnets that contain critical assets.  Hosts or subnets defined in the list
     ## will be monitored in addition to those that match the monitoring mode. 
@@ -114,11 +118,12 @@ export {
     ## Enum that defines the available monitoring modes.  Observations will be made and 
     ## logged for IP's that match this type.
     type mode: enum {
-        ## Make observations for any IP within a non-routable RFC 1918 address range. 
+        ## Make observations for any IP within Site::private_address_space, i.e. the
+        ## RFC 1918 ranges and other address space that is not globally reachable.
         PRIVATE_NETS,
         ## Make observations for any IP within a Site::local_nets subnet. 
         LOCAL_NETS,
-        ## Make observations for any IP within a Site:local_nets or Site::local_neighbors subnets.  
+        ## Make observations for any IP within a Site::local_nets or Site::neighbor_nets subnet.
         LOCAL_AND_NEIGHBORS
     };
 
@@ -129,15 +134,87 @@ export {
     ## Function to determine if observations should be made for the given IP address. 
     global is_monitored: function(ip: addr): bool;
 
+    ## Function to determine if an endpoint of a connection is a monitored host that took part
+    ## in it.  An address that never sent a packet might not even exist: without this check
+    ## a scan of an empty network would create an observation for each address in it.
+    global is_active: function(ip: addr, ep: endpoint): bool;
+
+    ## Function to determine if a peer counts as internal. Monitored hosts do, even those
+    ## outside of Site::local_nets.
+    global is_internal: function(ip: addr): bool;
+
+    redef enum Notice::Type += {
+        ## The time in the packets ran ahead of the clock of the machine, by more than
+        ## Netbase::max_clock_lead.
+        Clock_Ahead
+    };
+
+    ## How far the time in the packets may be ahead of the clock of the machine. Zeek takes its
+    ## own time from the packets and never sets it back. After a single packet from the far
+    ## future, for example from a damaged capture file, all others seem to be long overdue, and
+    ## Zeek takes every one of them for a connection of its own until it is restarted. Netbase
+    ## raises a notice as soon as that concerns a monitored host, and makes no more observations
+    ## from such packets.
+    const max_clock_lead: interval = 5 mins &redef;
+
+    ## Whether the packets are too far ahead of the clock.
+    global is_clock_ahead: function(): bool;
+
+    ## The time to log things with: that of the packets, or the clock while they are too far
+    ## ahead of it.
+    global log_time: function(): time;
+
     ## Function to calculate PCR using the provided counts which are presumably 
     ## originator bytes (o) and responder bytes (r)
     global calc_pcr: function(o: count, r: count): double;
 }
 
+function is_clock_ahead(): bool
+    {
+    return network_time() - current_time() > max_clock_lead;
+    }
+
+function log_time(): time
+    {
+    return is_clock_ahead() ? current_time() : network_time();
+    }
+
+# Set once there was a notice about the clock.
+global clock_reported = F;
+
+function report_clock()
+    {
+    if ( clock_reported )
+        return;
+
+    clock_reported = T;
+    NOTICE([$note=Clock_Ahead, $ts=current_time(), $identifier=cat(getpid()),
+            $msg=fmt("Packets have set Zeek's time to %s UTC, ahead of the clock, and it never goes back. This process now takes every packet for a connection of its own, so Netbase stops observing here. Restart it.",
+                     strftime("%Y-%m-%d %H:%M:%S", network_time())),
+            $sub=fmt("process %d", getpid())]);
+
+    # Zeek empties its buffers from time to time, but there is no time that passes any more.
+    Log::flush(Notice::LOG);
+@ifdef ( Broker::flush_logs )
+    Broker::flush_logs();
+@endif
+    }
+
 function SEND(ip: addr, obs: set[observable])
     {
-    Cluster::publish_hrw(Cluster::proxy_pool, ip, add_observables, ip, obs);
-    event Netbase::add_observables(ip, obs);         
+    if ( is_clock_ahead() )
+        {
+        report_clock();
+        return;
+        }
+
+    # Software::register runs on a proxy, the one that all other observables of the host go to
+    # as well. They have to stay there: publish_hrw never picks the node it is called on, so
+    # another proxy would start a second observation of the same host.
+    if ( Cluster::is_enabled() && Cluster::local_node_type() != Cluster::PROXY )
+        Cluster::publish_hrw(Cluster::proxy_pool, ip, add_observables, ip, obs);
+    else
+        event Netbase::add_observables(ip, obs);
     }
 
 # Event called when its time to write an observation to the log stream. 
@@ -154,7 +231,7 @@ event log_observation(obs: observation) &priority=-10
 ## Function to determine if observations should be made for a given IP
 function is_monitored(ip: addr): bool
     {
-    if (/^255\.|\.255$/ in cat(ip) )
+    if ( ip in non_host_addrs )
         return F;
 
     switch monitoring_mode {
@@ -177,6 +254,16 @@ function is_monitored(ip: addr): bool
         return T;
     
     return F;
+    }
+
+function is_active(ip: addr, ep: endpoint): bool
+    {
+    return ( ! ep?$num_pkts || ep$num_pkts > 0 ) && is_monitored(ip);
+    }
+
+function is_internal(ip: addr): bool
+    {
+    return Site::is_local_addr(ip) || is_monitored(ip);
     }
 
 # Update stats for a given number value
@@ -222,7 +309,7 @@ function update_numstats(rec: numstats, value: double): numstats
 function close_obs(data: table[addr] of observation, idx: addr): interval 
     {
     # Set the endtime 
-    data[idx]$endtime = network_time();
+    data[idx]$endtime = log_time();
 
     # Event for handling by other scripts to update fields 
     # before the observation is logged 
@@ -276,6 +363,7 @@ event Cluster::node_down(name: string, id: string)
     }
 @endif
 
+@if ( ! Cluster::is_enabled() || Cluster::local_node_type() == Cluster::PROXY )
 # Function to start observing for the provided IP. 
 function start_obs(ip: addr) 
     {
@@ -292,13 +380,20 @@ function start_obs(ip: addr)
 
 # High priority handler to ensure the IP observation record exists in the table before 
 # any new values are stored. 
-@if ( ! Cluster::is_enabled() || Cluster::local_node_type() == Cluster::PROXY ) 
 event Netbase::add_observables(ip: addr, obs: set[observable]) &priority=100
     {
     if ( ip !in observations ) 
         {
         Netbase::start_obs(ip);
         }  
+    }
+
+# Log the observations that are still open when Zeek shuts down. Table entries do not
+# expire on exit, so without this the last interval of every host would be lost.
+event zeek_done()
+    {
+    for ( ip in observations )
+        close_obs(observations, ip);
     }
 @endif
 

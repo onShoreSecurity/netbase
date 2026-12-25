@@ -1,0 +1,13 @@
+#!/bin/sh
+# Takes the place of zeek under "btest -a fifo": Zeek reads its packets from a FIFO, as if another
+# program handed them out.
+PATH=${PATH#*:}
+
+# Not if there is a trace to read, or if this only asks for the plugins.
+case " $*" in
+    *" -r "* | *" -N"*) exec zeek "$@" ;;
+esac
+
+mkfifo "fifo.$$"
+ticks "fifo.$$" &
+exec zeek -C -r "pcap::fifo.$$" "$@"
