@@ -276,6 +276,7 @@ event Cluster::node_down(name: string, id: string)
     }
 @endif
 
+@if ( ! Cluster::is_enabled() || Cluster::local_node_type() == Cluster::PROXY )
 # Function to start observing for the provided IP. 
 function start_obs(ip: addr) 
     {
@@ -292,13 +293,20 @@ function start_obs(ip: addr)
 
 # High priority handler to ensure the IP observation record exists in the table before 
 # any new values are stored. 
-@if ( ! Cluster::is_enabled() || Cluster::local_node_type() == Cluster::PROXY ) 
 event Netbase::add_observables(ip: addr, obs: set[observable]) &priority=100
     {
     if ( ip !in observations ) 
         {
         Netbase::start_obs(ip);
         }  
+    }
+
+# Log the observations that are still open when Zeek shuts down. Table entries do not
+# expire on exit, so without this the last interval of every host would be lost.
+event zeek_done()
+    {
+    for ( ip in observations )
+        close_obs(observations, ip);
     }
 @endif
 
