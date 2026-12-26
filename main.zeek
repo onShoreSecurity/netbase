@@ -167,6 +167,12 @@ export {
     ## Function to calculate PCR using the provided counts which are presumably 
     ## originator bytes (o) and responder bytes (r)
     global calc_pcr: function(o: count, r: count): double;
+
+    ## The payload that one side of a connection sent.  For TCP, Zeek takes it from the sequence
+    ## numbers, so that it is right even if packets are missing.  But a few packets with odd numbers
+    ## look like many GB.  So it counts only as long as it is not far above what Zeek saw, or knows
+    ## that it missed.
+    global bytes_sent: function(c: connection, by: endpoint): count;
 }
 
 function is_clock_ahead(): bool
@@ -330,20 +336,25 @@ function calc_pcr(o: count, r: count): double
     return ( n / d );
     }
 
+function bytes_sent(c: connection, by: endpoint): count
+    {
+    if ( by?$num_bytes_ip && by$size > 10 * by$num_bytes_ip + c$conn$missed_bytes )
+        return by$num_bytes_ip;
+
+    return by$size;
+    }
+
 # Add pcr to all connections where data was exchanged 
 event connection_state_remove (c: connection) &priority=3 
     {
-    
-    if ( ! c$orig?$size || ! c$resp?$size ) {
+    if ( ! c$orig?$size || ! c$resp?$size )
         return;
+
+    local from_orig = bytes_sent(c, c$orig);
+    local from_resp = bytes_sent(c, c$resp);
+    if ( from_orig > 0 || from_resp > 0 )
+        c$conn$pcr = calc_pcr(from_orig, from_resp);
     }
-    else if (c$orig$size == 0 && c$resp$size == 0 ) {
-        return;   
-    }
-    else {
-        c$conn$pcr = calc_pcr(c$orig$size, c$resp$size);
-    }
-}
 
 # Drop local suppression cache on workers to force HRW key repartitioning.
 #   Taking the lead from known_hosts here...  

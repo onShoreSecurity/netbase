@@ -204,10 +204,10 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
             }
 
         if ( c$orig?$size )
-            add pkg[orig][[$name="out_orig_bytes_sent", $val=cat(c$orig$size)]];
+            add pkg[orig][[$name="out_orig_bytes_sent", $val=cat(bytes_sent(c, c$orig))]];
             
         if ( c$resp?$size )
-            add pkg[orig][[$name="out_orig_bytes_rcvd", $val=cat(c$resp$size)]];
+            add pkg[orig][[$name="out_orig_bytes_rcvd", $val=cat(bytes_sent(c, c$resp))]];
             
         if ( c$orig?$num_pkts )
             add pkg[orig][[$name="out_orig_pkts_sent", $val=cat(c$orig$num_pkts)]];
@@ -265,12 +265,12 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
 
             if ( c$orig?$size )
                 {
-                add pkg[orig][[$name="int_orig_bytes_sent", $val=cat(c$orig$size)]];
+                add pkg[orig][[$name="int_orig_bytes_sent", $val=cat(bytes_sent(c, c$orig))]];
                 }
 
             if ( c$resp?$size )
                 {
-                add pkg[orig][[$name="int_orig_bytes_rcvd", $val=cat(c$resp$size)]];
+                add pkg[orig][[$name="int_orig_bytes_rcvd", $val=cat(bytes_sent(c, c$resp))]];
                 }
 
             if ( c$orig?$num_pkts )
