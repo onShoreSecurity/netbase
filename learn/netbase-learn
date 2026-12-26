@@ -847,7 +847,7 @@ class Beacons:
         self.max_series = max_series
         self.series = {}  # source and server: Contacts
         self.servers = collections.Counter()  # source: how many of these it has
-        self.known = {}  # source, network of the server, port and protocol: when it was last found
+        self.known = {}  # source and what tells one server from another: when it was last found
         self.news = {}  # source: what there is to report
         self.told = {}  # source: when it was last reported
         self.seen = Seen()
@@ -906,9 +906,14 @@ class Beacons:
             if not self.seen.is_popular(server):
                 found = contacts.uid and self.find(contacts)
                 if found:
-                    known = host_of(source), network(server[0]), *server[1:]
-                    new = known not in self.known
-                    self.known[known] = self.now
+                    address, port, protocol = server
+                    host = host_of(source)
+                    known = [(host, network(address), port, protocol)]
+                    if protocol == "udp":
+                        # Some devices contact the same server on another port every time.
+                        known.append((host, address, protocol))
+                    new = not any(key in self.known for key in known)
+                    self.known.update(dict.fromkeys(known, self.now))
                     if new and not learning and not suppressed(source, server):
                         self.news.setdefault(source, []).append((server, contacts.uid, *found))
                 contacts.uid = None

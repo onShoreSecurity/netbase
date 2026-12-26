@@ -91,8 +91,10 @@ found("Not to hosts", [x for a in ("239.1.1.1", "255.255.255.255", "ff02::1") fo
 twice = at(every(300, 0, 6 * HOUR)) + at(every(300, 2 * HOUR, 9 * HOUR), OTHER)
 found("A host is reported once a day", twice + at([28 * HOUR]))
 found("Not for what is in the suppressions", twice, suppressed=lambda source, server: server == WEB)
-for what, server in ("Another port of the server", (WEB[0], "8443", "tcp")), ("A server next to it", ("8.8.1.99", *WEB[1:])):
-    found(what + " after a day", at(every(300, 0, 5 * HOUR)) + at(every(300, 30 * HOUR, 35 * HOUR), server))
+found("A server next to it after a day", at(every(300, 0, 5 * HOUR)) + at(every(300, 30 * HOUR, 35 * HOUR), ("8.8.1.99", *WEB[1:])))
+for protocol in "tcp", "udp":
+    ports = [(WEB[0], port, protocol) for port in ("4000", "5000")]
+    found("Another %s port after a day" % protocol, at(every(300, 0, 5 * HOUR), ports[0]) + at(every(300, 30 * HOUR, 35 * HOUR), ports[1]))
 for days in 20, 40:
     found("Again after %d days" % days, at(every(300, 0, 5 * HOUR)) + at(every(300, days * DAY, days * DAY + 5 * HOUR)))
 for hosts in 3, 4:

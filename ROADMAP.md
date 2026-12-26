@@ -255,6 +255,8 @@ right answers that no average knows: see [step 5](#5-learning-from-the-analysts-
   one or two, the others none). In 17 of them the contacts were an hour or more apart, for which a day
   of learning is not enough. Without learning, both smart home devices in IoT-23 that we tried and that
   have no malware were reported. They contact a server every hour and every 26 minutes.
+  In the smart home of Phase 3, there were 20 in 13 days after a week of learning (avg 1.5 a day). Five
+  of these were about one device, whose cloud service has another address every few days.
 - **Simulated beacons** with 5 % of the contacts missing, found within a day. Up to 15 minutes, that
   mostly took 3 to 4 hours, and with an hour 9 to 13.
 
@@ -356,6 +358,8 @@ the useful ones further up than the order by score does.
   stay open for hours, unless a host has more of these than ever (`long_conns`). It only hears of
   them when they are over, also if the port is new.
 - A host that begins to accept connections on another port. `conn.log` has what it takes.
+- A cloud service that changes its address is another beacon each time. The name of the server, from
+  `ssl.log` or `dns.log`, would tell that it is the same.
 - What `netbase-learn` knows is in a file on one machine. If another one takes over, that starts to
   learn from nothing. A way to copy the file while the program runs would help.
 - A connection of a host to itself counts twice.

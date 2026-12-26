@@ -242,7 +242,7 @@ WantedBy=multi-user.target
 * **Servers that many contact:** once four hosts contact a server on the same day, the program does not
   look for beacons to it for 35 days. That also goes for malware on four hosts with the same server.
 * **Servers next to known ones:** if a host has a beacon to a server, another one in the same /24
-  (IPv6: /64) and on the same port is not new.
+  (IPv6: /64) and on the same port is not new, and neither is another UDP port of the same server.
 * **Whoever is not a host** to the program: addresses that never open a connection, and for ports and
   beacons also those that are not in `Site::local_nets`. If you monitor other networks, add them there.
 * **The host behind an address:** if another device gets the address, it also gets its past. IPv6

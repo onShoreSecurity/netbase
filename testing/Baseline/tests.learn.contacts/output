@@ -32,8 +32,9 @@ Every 5 minutes for 200 minutes in all, with a pause of 25: 10.1.0.1 to 8.8.1.1 
 Not to hosts: none
 A host is reported once a day: 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h, 10.1.0.1 to 8.9.1.1 every 300 s after 28.0 h
 Not for what is in the suppressions: 10.1.0.1 to 8.9.1.1 every 300 s after 6.0 h
-Another port of the server after a day: 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h, 10.1.0.1 to 8.8.1.1 every 300 s after 34.0 h
 A server next to it after a day: 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h
+Another tcp port after a day: 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h, 10.1.0.1 to 8.8.1.1 every 300 s after 34.0 h
+Another udp port after a day: 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h
 Again after 20 days: 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h
 Again after 40 days: 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h, 10.1.0.1 to 8.8.1.1 every 300 s after 964.0 h
 The same server from 3 hosts: 10.1.0.0 to 8.8.1.1 every 300 s after 4.0 h, 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h, 10.1.0.2 to 8.8.1.1 every 300 s after 4.0 h
