@@ -1,6 +1,6 @@
 # @TEST-DOC: The program starts with exactly what it saved, and survives a clock that was wrong.
 # What SQLite says to a full disk depends on what it wants to write first.
-# @TEST-EXEC: python3 %INPUT 2>&1 | sed -E "s,$PWD/|(disk I/O error|database or disk is full),,g" >output
+# @TEST-EXEC: { python3 %INPUT 2>&1 || touch failed; } | sed -E "s,$PWD/|(disk I/O error|database or disk is full),,g" >output && test ! -e failed
 # @TEST-EXEC: btest-diff output
 # There is no guessing what a strange file means.
 # @TEST-EXEC: python3 -c 'import learn; learn.sqlite3.connect("other.db").execute("PRAGMA user_version = 99")'
@@ -19,6 +19,7 @@ import random
 import resource
 import signal
 import sys
+import types
 
 import learn
 
@@ -53,8 +54,9 @@ def write(first, last):
     """The logs for these hours."""
     with open("parts.log", "a") as parts, open("conn.log", "a") as conn:
 
-        def connect(at, host, server, uid):
-            conn.write("%.6f\t%s\t10.1.0.%d\t%s\t443\ttcp\t-\t-\tT\tF\n" % (at, uid, host, server))
+        def connect(at, host, server, uid, port="443/tcp"):
+            values = at, uid, host, server, *port.split("/")
+            conn.write("%.6f\t%s\t10.1.0.%d\t50000\t%s\t%s\t%s\t-\t-\tSF\tT\tF\n" % values)
 
         for hour in range(first, last):
             start = BEGIN + hour * HOUR
@@ -63,8 +65,14 @@ def write(first, last):
                 labels = ["ip_labels=os:linux", "ip_labels=role:web"] if i % 2 else []
                 counts = ["out_orig_conns=1", "out_orig_bytes_sent=%d" % n, "dns_as_client=%d" % (n // 10**5)]
                 row = {"peer": "zeek", "obs_interval": HOUR, "address": "10.1.0.%d" % i, "starttime": start, "endtime": start + 9}
-                row.update({"counts": counts, "values": labels + ["ext_ports=%d/tcp" % n], "more": ["ext_ports=2"], "stats": ["out_dur=2,1.1,.5,.6"]})
+                # There is always something new that is not reported yet.
+                values = labels + ["ext_ports=%d/tcp" % n, "ext_asns=%d" % random.expovariate(0.1), "software=A_%d_1" % hour]
+                row.update({"counts": counts, "values": values, "more": ["ext_ports=2"], "stats": ["out_dur=2,1.1,.5,.6"]})
                 parts.write(json.dumps(row) + "\n")
+            if hour == 239:
+                # Together, they are larger than any number in a log.
+                row.update({"counts": ["large=%d" % (learn.LARGEST - 1)], "stats": ["large=1,%d,0,1" % (learn.LARGEST - 1)]})
+                parts.write((json.dumps(row) + "\n") * 2)
             # The last interval of these is not over.
             if hour != 239:
                 parts.write(json.dumps({"peer": "zeek", "obs_interval": HOUR, "done_until": start + HOUR}) + "\n")
@@ -73,26 +81,35 @@ def write(first, last):
                     if hour >= began and (hour + i) % 24 < 20:
                         connect(start + minute * 60 + i, host, "8.8.%d.8" % i, "C%d" % (hour * i))
             for host in range(5):
-                connect(start + HOUR - 1, host, "8.9.1.1", "D")
+                port = "%d/%s" % (random.expovariate(0.1), random.choice(["tcp", "udp"]))
+                connect(start + HOUR - 1, host, "8.9.1.1", "D", port if host else "%d/tcp" % hour)
 
 
-PARTS = "parts", "connections", "merger", "volumes", "limits", "beacons"
+def everything(run):
+    parts = {name: getattr(run, name) for name in ("parts", "connections", "merger", "volumes", "limits", "beacons", "notices")}
+    parts.update(("habits from " + log, habits) for log, habits in run.habits.items())
+    return {name: contents(part) for name, part in parts.items()}
+
+
 with open("conn.log", "w") as conn:
     # Only the first line says what is where.
-    conn.write("#fields\tts\tuid\tid.orig_h\tid.resp_h\tid.resp_p\tproto\tservice\tduration\tlocal_orig\tlocal_resp\n")
+    conn.write("#fields\tts\tuid\tid.orig_h\tid.orig_p\tid.resp_h\tid.resp_p\tproto\tservice\tduration\tconn_state\tlocal_orig\tlocal_resp\n")
 write(0, 240)
 run = learn.Run(args)
 run()
-before = {name: contents(getattr(run, name)) for name in PARTS}
+run.notices.more, run.notices.summed_up = {"10.1.0.9": True}, BEGIN + 239 * HOUR
+for i in range(3):
+    run.limits.add("int_port", "10.1.0.%d" % i, i)
+before = everything(run)
 
 # No file can get larger. That is much like a full disk.
 resource.setrlimit(resource.RLIMIT_FSIZE, (1, resource.RLIM_INFINITY))
-run.state.written("test", BEGIN + 5 * HOUR)
+run.state.written("before")
 print("Saved while the disk is full:", run.save())
 resource.setrlimit(resource.RLIMIT_FSIZE, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
 print("And later:", run.save())
-run.state.written("test", BEGIN + 4 * HOUR)
-run.state.written("test", BEGIN + 3 * HOUR)
+for what in "one", "another", "one":
+    run.state.written(what)
 connect = learn.sqlite3.connect
 learn.sqlite3.connect = lambda *args, **options: connect(*args, **options, timeout=0)
 try:
@@ -101,14 +118,18 @@ except learn.sqlite3.OperationalError as e:
     print("A second program:", e)
 run.state.db.close()
 run = learn.Run(args)
-for name in PARTS:
-    after = contents(getattr(run, name))
+for name, after in everything(run).items():
     for key in after:
         same = "the same" if before[name][key] == after[key] else "different"
         print("%s.%s:" % (name, key), same, "" if after[key] else "(empty)")
 state = run.state
-print("Written since then:", *((what, (until - BEGIN) / HOUR, state.is_new(what, until), state.is_new(what, until + 1)) for what, until in sorted(state.before.items())))
-print("What comes late is not taken for something from before a crash, once that is saved:", run.save(), state.is_new("test", BEGIN))
+print("New since then:", *("%s: %s" % (what, state.is_new(what)) for what in ("before", "one", "another", "a third")))
+print("And when that is saved:", run.save(), state.is_new("one"), state.db.execute("SELECT * FROM written").fetchall())
+print("One log that cannot be written does not stop the other one:", end=" ")
+outputs = run.outputs
+run.outputs = [types.SimpleNamespace(flush=lambda name=name: print(name, end=" ")) for name in ("rows,", "Notices,")]
+print(run.save())
+run.outputs = outputs
 
 print("The clock is a year ahead, and then right again after another start:")
 
@@ -123,6 +144,8 @@ def now(day):
         day, len(hosts), max(host.seen for host in hosts) - BEGIN // DAY, volumes.days, (volumes.until - BEGIN) / DAY))
     print("    beacons: %d, last found on day %.1f, days: %d, until day %.1f" % (
         len(beacons.series), (max(beacons.known.values()) - BEGIN) / DAY, beacons.days, (beacons.now - BEGIN) / DAY))
+    for log, habits in run.habits.items():
+        print("    habits from %s: hosts: %d, days: %d, until day %.1f" % (log, len(habits.hosts), habits.days, (habits.now - BEGIN) / DAY))
     assert max(beacons.seen.began, beacons.seen.day) <= beacons.now and sum(beacons.servers.values()) == len(beacons.series)
     assert all(done <= learn.time.time() for done, _ in run.merger.writers.values())
     times = [json.loads(line)["ts"] for line in open("notice.log")]
@@ -142,6 +165,14 @@ run = learn.Run(args)
 for day in 377, 10:
     run.read(BEGIN + day * DAY)
     print("  with nothing but conn.log: until day %.1f" % ((run.beacons.now - BEGIN) / DAY))
+with open("internal.log", "w") as log:
+    row = {"ts": BEGIN + 377 * DAY, "uid": "C1", "id.orig_h": "10.1.0.1", "id.orig_p": 50000, "id.resp_h": "10.1.0.2", "id.resp_p": 22}
+    log.write(json.dumps({**row, "proto": "tcp", "conn_state": "SF", "local_orig": True, "local_resp": True}) + "\n")
+args.conn = ["internal.log"]
+run = learn.Run(args)
+for day in 377, 10:
+    run.read(BEGIN + day * DAY)
+    print("  with nothing but internal connections: until day %.1f" % ((run.habits["conn"].now - BEGIN) / DAY))
 
 print("It runs until it gets a signal:")
 clock = 0

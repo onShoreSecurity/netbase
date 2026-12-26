@@ -20,9 +20,12 @@ volumes.length: the same
 volumes.day: the same 
 volumes.days: the same 
 volumes.until: the same 
+limits.least: the same 
 limits.per_day: the same 
+limits.today: the same 
 limits.scores: the same 
-limits.a_day: the same 
+limits.most: the same 
+limits.limits: the same 
 beacons.max_series: the same 
 beacons.series: the same 
 beacons.servers: the same 
@@ -34,20 +37,60 @@ beacons.now: the same
 beacons.looked: the same 
 beacons.began: the same 
 beacons.days: the same 
-Written since then: ('test', 4.0, False, True)
-What comes late is not taken for something from before a crash, once that is saved: True True
+notices.output: the same 
+notices.suppressed: the same 
+notices.per_day: the same 
+notices.written: the same 
+notices.more: the same 
+notices.summed_up: the same 
+habits from parts.wait: the same 
+habits from parts.max_hosts: the same 
+habits from parts.suppressed: the same 
+habits from parts.hosts: the same 
+habits from parts.users: the same 
+habits from parts.news: the same 
+habits from parts.queue: the same 
+habits from parts.now: the same 
+habits from parts.day: the same 
+habits from parts.since: the same 
+habits from parts.days: the same 
+habits from parts.cleared: the same (empty)
+habits from conn.wait: the same 
+habits from conn.max_hosts: the same 
+habits from conn.suppressed: the same 
+habits from conn.hosts: the same 
+habits from conn.users: the same 
+habits from conn.news: the same 
+habits from conn.queue: the same 
+habits from conn.now: the same 
+habits from conn.day: the same 
+habits from conn.since: the same 
+habits from conn.days: the same 
+habits from conn.cleared: the same (empty)
+New since then: before: True one: False another: False a third: True
+And when that is saved: True True []
+One log that cannot be written does not stop the other one: rows, Notices, False
 The clock is a year ahead, and then right again after another start:
   day 377: hosts: 6, last seen on day 376, days: 1, until day 377.0
-    beacons: 12, last found on day 377.0, days: 2, until day 377.0
-    Notices: 3, the last one on day 375.0
+    beacons: 16, last found on day 377.0, days: 2, until day 377.0
+    habits from parts: hosts: 6, days: 1, until day 377.0
+    habits from conn: hosts: 5, days: 1, until day 377.0
+    Notices: 6, the last one on day 375.0
 netbase-learn: The clock was wrong when the last logs were written.
   day 10: hosts: 6, last seen on day 10, days: 1, until day 10.0
     beacons: 0, last found on day 10.0, days: 2, until day 10.0
-    Notices: 3, the last one on day 375.0
+    habits from parts: hosts: 6, days: 1, until day 10.0
+    habits from conn: hosts: 5, days: 1, until day 10.0
+    Notices: 6, the last one on day 375.0
   day 24: hosts: 6, last seen on day 23, days: 14, until day 24.0
-    beacons: 12, last found on day 24.0, days: 15, until day 24.0
-    Notices: 4, the last one on day 24.0
+    beacons: 15, last found on day 24.0, days: 15, until day 24.0
+    habits from parts: hosts: 6, days: 14, until day 24.0
+    habits from conn: hosts: 5, days: 14, until day 24.0
+    Notices: 22, the last one on day 23.1
+netbase-learn: Connections from 2024-10-14 are ignored, because others are more than a day ahead.
   with nothing but conn.log: until day 377.0
   with nothing but conn.log: until day 10.0
+  with nothing but internal connections: until day 377.0
+  with nothing but internal connections: until day 10.0
 It runs until it gets a signal:
   logs read after 0 5 10 ... s, state saved after 3605 4210 7815 10800 s

@@ -1,5 +1,5 @@
 # @TEST-DOC: The rules by which contacts count as regular, and when they are reported.
-# @TEST-EXEC: python3 %INPUT 2>&1 | sed "s,$PWD/,," >output
+# @TEST-EXEC: { python3 %INPUT 2>&1 || touch failed; } | sed "s,$PWD/,," >output && test ! -e failed
 # @TEST-EXEC: btest-diff output
 
 import random
@@ -102,8 +102,9 @@ for hosts in 3, 4:
 for days in 20, 40:
     visits = [x for i in range(4) for t in (0, 1) for x in at([t], source="10.1.0.%d" % i)]
     found("From 4 hosts, and %d days later" % days, visits + at(every(300, days * DAY, days * DAY + 5 * HOUR)))
-temporary = [x for day in range(3) for x in at(every(300, day * DAY, day * DAY + 5 * HOUR), source="2003:0:0:1::%d" % day)]
-found("Temporary addresses of a host", temporary + at(every(300, 2 * DAY, 2 * DAY + 5 * HOUR), source="2003:0:0:2::1"))
+for what, address in ("Temporary", "2003:0:0:%d:a1b2:c3d4:e5f6:%d"), ("Assigned", "2003:0:0:%d::%d"):
+    days = [x for day in range(3) for x in at(every(300, day * DAY, day * DAY + 5 * HOUR), source=address % (1, day))]
+    found(what + " addresses", days + at(every(300, 2 * DAY, 2 * DAY + 5 * HOUR), source=address % (2, 1)))
 
 beacons = learn.Beacons()
 for start in 0, 100, 102, 105, 200, 202, 204, 98, 97, 103, 107, 150, 198, 203:
@@ -131,7 +132,7 @@ print("Contacted before:", *(seen.before("10.1.0.1", WEB, t) for t in (0, 1, DAY
 for i in range(5):
     print("Of", seen.sources(WEB), "hosts, so popular:", seen.is_popular(WEB))
     seen.before("10.1.0.%d" % i, WEB, 5 * DAY)
-for day in 6, 8, 32, 33:
+for day in 6, 8, 39, 40:
     seen.before("10.1.0.1", OTHER, day * DAY + 1)
     print("Day %d: of %d hosts, popular: %s" % (day, seen.sources(WEB), seen.is_popular(WEB)))
 
@@ -146,25 +147,3 @@ for i in range(300):
     seen.before("10.1.0.1", ("8.8.%d.%d" % divmod(i, 256), "443", "tcp"), 0)
     if i in (99, 299):
         print("After a scan of %d servers:" % (i + 1), sum(map(bool, seen.pairs[0])), "and", sum(map(bool, seen.pairs[1])), "pairs")
-
-print("What counts in conn.log:")
-row = {"ts": 100, "duration": 5.5, "id.orig_h": "10.1.0.1", "id.resp_h": "8.8.1.1", "id.resp_p": 443, "uid": "C1"}
-row.update({"proto": "tcp", "service": "ssl", "local_orig": True, "local_resp": False})
-for change in {}, {"duration": None}, {"proto": "icmp"}, {"service": "dns"}, {"local_orig": False}, {"local_resp": True}:
-    print(" ", change, learn.Connections([]).read(None, learn.json.dumps({**row, **change}).encode()))
-
-
-def read(*lines, name="conn.log"):
-    with open(name, "w") as f:
-        f.writelines(line + "\n" for line in lines)
-    return [(end, *what) for end, _, _, what in learn.Connections([name]).rows(now=1000)]
-
-
-print("Not from the future:", *(end for end, *_ in read(*(learn.json.dumps({**row, "ts": ts}) for ts in (100, 4700, 4500, 101)))))
-values = {**row, "local_orig": "T", "local_resp": "F", "history": "ShADadFf"}
-header, line = ("\t".join([start, *map(str, what)]) for start, what in (("#fields", values), ("", values.values())))
-print("As a table, in any order of the columns:", *read("#separator \\x09", header, line[1:], line[1:].replace("5.5", "-")))
-print("Without its head:", *read(line[1:], name="headless.log"))
-del row["local_orig"]
-print("Zeek does not know what is local:", *read(learn.json.dumps(row)))
-print("Times in any format:", *map(learn.seconds, ("1700000000.25", "1700000000250", "2023-11-14T22:13:20.250000Z", "2023-11-14T22:13:20Z")))

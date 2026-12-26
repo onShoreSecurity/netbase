@@ -1,5 +1,5 @@
 # @TEST-DOC: Every line of a log is read once, whatever happens to the log, and even if the program is started again in between.
-# @TEST-EXEC: python3 %INPUT 2>&1 | sed "s,$PWD/,," >output
+# @TEST-EXEC: { python3 %INPUT 2>&1 || touch failed; } | sed "s,$PWD/,,; s/\(RecursionError\).*/\1/" >output && test ! -e failed
 # @TEST-EXEC: btest-diff output
 
 import json
@@ -140,7 +140,53 @@ rows()
 
 print("Lines that are damaged:")
 with open("logs/2.log", "ab") as f:
-    for damaged in b"{", b"5", b"[]", b"\xff\xfe", b'{"peer": "a"}', json.dumps({**row, "obs_interval": 0}).encode(), b"":
+    for damaged in b"{", b"5", b"[]", b"\xff\xfe", b'{"peer": "a"}', b'{"a":' * 100000, b"":
         f.write(damaged + b"\n")
     f.write(json.dumps({**row, "starttime": 1800}).encode() + b"\n")
 rows()
+nan, inf = float("nan"), float("inf")
+for change in (
+    {"peer": 1},
+    {"obs_interval": 0},
+    {"obs_interval": -300},
+    {"obs_interval": inf},
+    {"obs_interval": 1e-300},
+    {"obs_interval": 86401},
+    {"peer": "\ud800"},
+    {"values": ["ip_labels=\udfff"]},
+    {"endtime": 10**30},
+    {"endtime": -1},
+    {"counts": ["out_orig_bytes_sent=%d" % (1 << 53)]},
+    {"more": ["ext_hosts=" + "9" * 400]},
+    {"stats": ["out_dur=1,1e308,1,1"]},
+    {"stats": ["out_dur=1e308,1,1,1"]},
+    {"stats": ["out_dur=1,1,-1e308,1"]},
+    {"address": "10.1.0"},
+    {"starttime": "600"},
+    {"starttime": -1},
+    {"endtime": nan},
+    {"endtime": inf},
+    {"counts": 5},
+    {"counts": [5]},
+    {"counts": ["out_orig_conns"]},
+    {"counts": ["out_orig_conns=-1"]},
+    {"counts": ["ip_labels=1"]},
+    {"counts": ["starttime=1"]},
+    {"more": ["ext_hosts=1.5"]},
+    {"values": [None]},
+    {"stats": ["out_dur=1,1,1"]},
+    {"stats": ["out_dur=0,0,0,0"]},
+    {"stats": ["out_dur=1,nan,1,1"]},
+    {"stats": ["out_dur=1,1,2,1"]},
+    {"stats": ["out_dur=1,1,1,inf"]},
+    {"done_until": "600"},
+    {"done_until": nan},
+):
+    with open("logs/1/parts.log", "w") as f:
+        f.write(json.dumps({**row, **change}) + "\n" + json.dumps({"peer": "a", "obs_interval": 300, "done_until": 900}) + "\n")
+    print("  %.200s:" % change, *(row for _, _, _, row in learn.Parts(["logs/1/parts.log"]).rows(10000)))
+print("These are not:")
+for change in {"values": ["ip_labels=\ud83d\ude00"]}, {"counts": ["out_orig_bytes_sent=%d" % ((1 << 53) - 1)]}, {"obs_interval": 1}, {"obs_interval": 86400}:
+    with open("logs/1/parts.log", "w") as f:
+        f.write(json.dumps({**row, **change}) + "\n")
+    print("  %s:" % change, *(row["observation"].fields() for _, _, _, row in learn.Parts(["logs/1/parts.log"]).rows(10000)))

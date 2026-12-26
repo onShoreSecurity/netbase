@@ -28,12 +28,16 @@ now = 0
 PART = {"obs_interval": 5 * MINUTE, "address": "10.1.0.1", "counts": [], "values": [], "more": [], "stats": []}
 
 
+def add(process, row):
+    merger.add(process, learn.Parts.parse(row)[2], now)
+
+
 def part(process, start, end, **fields):
-    merger.add(process, {**PART, "peer": process, "starttime": start, "endtime": end, **fields}, now)
+    add(process, {**PART, "peer": process, "starttime": start, "endtime": end, **fields})
 
 
 def done(process, until):
-    merger.add(process, {"peer": process, "obs_interval": 5 * MINUTE, "done_until": until}, now)
+    add(process, {"peer": process, "obs_interval": 5 * MINUTE, "done_until": until})
 
 
 def show(what, *when):
@@ -98,7 +102,9 @@ for name in "a", "b", "c":
                 n = max(i - 1, 0) if peer == "p2" else i
                 row = {**PART, "peer": peer, "starttime": 1700000100 + 300 * n, "endtime": 1700000200 + 300 * n}
                 log.write(json.dumps({**row, "counts": ["total_conns=%d" % {"p1": 1, "p2": 10, "zeek": 100}[peer]]}) + "\n")
+                # Damaged lines
                 log.write('{"peer": "zeek", "obs_inter\n' if name == "c" and i == 1 else "")
+                log.write(json.dumps({**row, "starttime": 1e999}) + "\n" if name == "b" and i == 1 else "")
                 log.write(json.dumps({"peer": peer, "obs_interval": 300, "done_until": 1700000400 + 300 * n}) + "\n")
 
 with open("many.log", "w") as log:

@@ -22,6 +22,7 @@ The log of a process that did not get to the end of an interval:
 {"address": "10.1.0.1", "starttime": 1700000100, "endtime": 1700000200, "total_conns": 7}
 {"address": "10.1.0.2", "starttime": 1700000100, "endtime": 1700000200, "total_conns": 7}
 The logs of three processes that have ended:
+netbase-learn: b.log.gz has lines that cannot be read: ValueError('no time')
 netbase-learn: c.log has lines that cannot be read: JSONDecodeError('Invalid control character at: line 1 column 28 (char 27)')
 {"address": "10.1.0.1", "starttime": 1700000100, "endtime": 1700000200, "total_conns": 121}
 {"address": "10.1.0.1", "starttime": 1700000400, "endtime": 1700000500, "total_conns": 211}

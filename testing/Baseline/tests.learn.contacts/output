@@ -40,7 +40,8 @@ The same server from 3 hosts: 10.1.0.0 to 8.8.1.1 every 300 s after 4.0 h, 10.1.
 The same server from 4 hosts: none
 From 4 hosts, and 20 days later: none
 From 4 hosts, and 40 days later: 10.1.0.1 to 8.8.1.1 every 300 s after 964.0 h
-Temporary addresses of a host: 2003:0:0:1::0 to 8.8.1.1 every 300 s after 4.0 h, 2003:0:0:2::1 to 8.8.1.1 every 300 s after 52.0 h
+Temporary addresses: 2003:0:0:1:a1b2:c3d4:e5f6:0 to 8.8.1.1 every 300 s after 4.0 h, 2003:0:0:2:a1b2:c3d4:e5f6:1 to 8.8.1.1 every 300 s after 52.0 h
+Assigned addresses: 2003:0:0:1::0 to 8.8.1.1 every 300 s after 4.0 h, 2003:0:0:1::1 to 8.8.1.1 every 300 s after 28.0 h, 2003:0:0:1::2 to 8.8.1.1 every 300 s after 52.0 h, 2003:0:0:2::1 to 8.8.1.1 every 300 s after 52.0 h
 Contacts from the second one on, those less than 3 s apart as one, even if they are logged late: 97 100 105 150 200 203
 netbase-learn: 10.1.0.0 contacts more than 2 servers again and again. The others are left out.
 netbase-learn: 10.1.0.1 contacts more than 2 servers again and again. The others are left out.
@@ -70,23 +71,8 @@ Of 3 hosts, so popular: False
 Of 4 hosts, so popular: True
 Day 6: of 5 hosts, popular: True
 Day 8: of 0 hosts, popular: True
-Day 32: of 0 hosts, popular: True
-Day 33: of 0 hosts, popular: False
+Day 39: of 0 hosts, popular: True
+Day 40: of 0 hosts, popular: False
 Of 300 hosts: 255
 After a scan of 100 servers: 96 and 0 pairs
 After a scan of 300 servers: 90 and 101 pairs
-What counts in conn.log:
-  {} (105.5, 105.5, (100.0, '10.1.0.1', ('8.8.1.1', '443', 'tcp'), 'C1'))
-  {'duration': None} (100.0, 100.0, (100.0, '10.1.0.1', ('8.8.1.1', '443', 'tcp'), 'C1'))
-  {'proto': 'icmp'} None
-  {'service': 'dns'} None
-  {'local_orig': False} None
-  {'local_resp': True} None
-netbase-learn: conn.log has lines from the future. They are left out.
-Not from the future: 105.5 4505.5 106.5
-As a table, in any order of the columns: (105.5, 100.0, '10.1.0.1', ('8.8.1.1', '443', 'tcp'), 'C1') (100.0, 100.0, '10.1.0.1', ('8.8.1.1', '443', 'tcp'), 'C1')
-netbase-learn: headless.log has lines that cannot be read: ValueError('no #fields before them')
-Without its head:
-netbase-learn: conn.log has lines that cannot be read: ValueError('no addresses, or not whether they are local')
-Zeek does not know what is local:
-Times in any format: 1700000000.25 1700000000.25 1700000000.25 1700000000.0

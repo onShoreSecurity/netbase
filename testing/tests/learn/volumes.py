@@ -6,7 +6,10 @@
 # @TEST-EXEC: TZ=CET-1CEST netbase-learn compare --interval 3600 --notices-per-day 4 netbase.log >compare
 # @TEST-EXEC: TZ=CET-1CEST netbase-learn compare --interval 3600 --notices-per-day 1 --learn-days 5 --model usual netbase.log >>compare
 # These are not enough days.
-# @TEST-EXEC: netbase-learn compare --interval 3600 --learn-days 40 netbase.log >>compare
+# @TEST-EXEC: netbase-learn compare --interval 3600 --learn-days 47 netbase.log >>compare
+# If more Notices are wanted, it takes less.
+# @TEST-EXEC: python3 busy.py >busy.log
+# @TEST-EXEC: for n in 1 3; do netbase-learn compare --interval 21600 --notices-per-day $n --model usual busy.log | grep "out_rej_conns\|Notices" >>compare; done
 # @TEST-EXEC: btest-diff output
 # @TEST-EXEC: btest-diff compare
 
@@ -47,25 +50,25 @@ def day(n, hour):
 # Host, hour, field and how much of it
 EVENTS = [
     ("10.1.0.4", day(10, 15), "dns_txt_queries", 5000),  # still learning
-    ("10.1.0.1", day(29, 3), "out_orig_bytes_sent", 2 * 10**9),
-    ("10.1.0.1", day(29, 5), "out_orig_bytes_sent", 10**9),  # already reported
-    ("10.1.0.1", day(30, 3), "out_orig_bytes_sent", 2 * 10**9),  # not unusual any more
-    ("10.1.0.2", day(29, 15), "ssh_auth_fail_recvd", 500),
-    ("10.1.0.3", day(29, 15), "dns_nxdomain_rcvd", 1000),  # in the suppressions
-    ("10.1.0.21", day(30, 9), "int_host_cnt", 300),  # a new host
-    ("10.1.1.1", day(34, 14), "int_orig_bytes_sent", 20 * 10**9),  # as much as every night, but in the afternoon
-] + [("10.1.0.%d" % i, day(32, 12), "dns_as_client", 10**5) for i in range(1, 9)]
+    ("10.1.0.1", day(36, 3), "out_orig_bytes_sent", 2 * 10**9),
+    ("10.1.0.1", day(36, 5), "out_orig_bytes_sent", 10**9),  # already reported
+    ("10.1.0.1", day(37, 3), "out_orig_bytes_sent", 2 * 10**9),  # not unusual any more
+    ("10.1.0.2", day(36, 15), "ssh_auth_fail_recvd", 500),
+    ("10.1.0.3", day(36, 15), "dns_nxdomain_rcvd", 1000),  # in the suppressions
+    ("10.1.0.21", day(37, 9), "int_host_cnt", 300),  # a new host
+    ("10.1.1.1", day(41, 14), "int_orig_bytes_sent", 20 * 10**9),  # as much as every night, but in the afternoon
+] + [("10.1.0.%d" % i, day(39, 12), "dns_as_client", 10**5) for i in range(1, 9)]
 
 hosts = {"10.1.0.%d" % i: (desktop, 0) for i in range(1, 9)}
 hosts.update({"10.1.1.%d" % i: (server, 0) for i in range(1, 4)})
-hosts.update({"10.1.0.20": (desktop, day(30, 8)), "10.1.0.21": (desktop, day(30, 8))})
+hosts.update({"10.1.0.20": (desktop, day(37, 8)), "10.1.0.21": (desktop, day(37, 8))})
 
 logs = []
 for i in range(2):
     os.mkdir(str(i))
     logs.append(open("%d/netbase_parts.log" % i, "w"))
 
-for hour in range(day(35, 0)):
+for hour in range(day(42, 0)):
     start = MONDAY + hour * HOUR
     for host, (what, first) in hosts.items():
         if hour < first:
@@ -89,6 +92,19 @@ for hour in range(day(35, 0)):
         log.write(json.dumps({"peer": "zeek", "obs_interval": HOUR, "done_until": start + HOUR}) + "\n")
     if hour == 100:
         logs[0].write('{"peer": "zeek", "obs_inter\n')
+
+# @TEST-START-FILE busy.py
+import json
+import random
+
+random.seed(2)
+for i in range(42 * 4):
+    for host in range(40):
+        row = {"starttime": 1699225200 + i * 6 * 3600, "address": "10.1.0.%d" % host, "out_orig_conns": 1}
+        if random.random() < 0.1:
+            row["out_rej_conns"] = int(10 ** random.uniform(1, 5))
+        print(json.dumps(row))
+# @TEST-END-FILE
 
 # @TEST-START-FILE suppressions.tsv
 #fields	entry

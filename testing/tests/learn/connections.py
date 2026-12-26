@@ -1,0 +1,103 @@
+# @TEST-DOC: What the connections in conn.log say about beacons and new ports, whatever the format of the log.
+# @TEST-EXEC: { python3 %INPUT 2>&1 || touch failed; } | sed "s,$PWD/,," >output && test ! -e failed
+# @TEST-EXEC: btest-diff output
+
+import argparse
+import json
+import sys
+
+import learn
+
+sys.stderr = sys.stdout
+args = argparse.Namespace(parts=[], state=":memory:", notices=None, rows=None, suppressions=None, once=True)
+args.__dict__.update(max_hosts=100, notices_per_day=10, learn_days=14)
+
+
+def read(*lines, name="conn.log", now=1000):
+    """What the program looks at for beacons, whom it knows after that, and what ports they use."""
+    with open(name, "w") as f:
+        f.writelines(line + "\n" for line in lines)
+    args.conn = [name]
+    run = learn.Run(args)
+    contacts = []
+    run.beacons.add = lambda *what: contacts.append(what)
+    run.read(now)
+    habits = run.habits["conn"]
+    return contacts, sorted(habits.hosts), sorted("%s=%s" % x for x in habits.users)
+
+
+row = {"ts": 100, "duration": 5.5, "id.orig_h": "10.1.0.1", "id.orig_p": 50000, "id.resp_h": "8.8.1.1", "id.resp_p": 443, "uid": "C1"}
+row.update({"proto": "tcp", "service": "ssl", "conn_state": "SF", "local_orig": True, "local_resp": False})
+print("A contact:", *read(json.dumps(row))[0])
+
+
+def show(**change):
+    contacts, hosts, ports = read(json.dumps({**row, **change}))
+    what = ", ".join("%s: %s" % x for x in change.items()) or "The same"
+    print("  %s: %s of %s using %s" % (what, "a contact" if contacts else "nothing", " ".join(hosts) or "nobody", " ".join(ports) or "nothing"))
+
+
+print("What counts:")
+show()
+show(duration=None)
+show(proto="icmp")
+show(service="dns")
+show(service="ntp")
+show(local_resp=True)
+show(local_orig=False)
+show(local_orig=False, local_resp=True)
+show(local_orig=False, local_resp=True, conn_state="S0")
+for state in "S0", "S1", "S2", "S3", "RSTO", "RSTR", "REJ", "RSTOS0", "RSTRH", "SH", "SHR", "OTH":
+    show(conn_state=state)
+print("With UDP:")
+row.update({"proto": "udp"})
+for state in "SF", "S0", "S1", "SHR":
+    show(conn_state=state)
+row.update({"service": "-"})
+for ports in (53, 40000), (32767, 32768), (40000, 32767), (32768, 65535), (123, 123), (40000, 51820), (51820, 51820):
+    show(**dict(zip(("id.orig_p", "id.resp_p"), ports)))
+print("High ports with TCP:")
+row.update({"proto": "tcp"})
+for inside in False, True:
+    for port in 32767, 32768, 51820:
+        show(**{"id.resp_p": port, "local_resp": inside})
+
+print("Not from the future:", *(end for end, *_ in read(*(json.dumps({**row, "ts": ts}) for ts in (100, 4700, 4500, 101)))[0]))
+print("Not a day later than others:", *(end for end, *_ in read(*(json.dumps({**row, "ts": ts}) for ts in (100900, 14500, 14501)), now=101000)[0]))
+values = {**row, "local_orig": "T", "local_resp": "F", "history": "ShADadFf"}
+
+
+def table(**change):
+    what = {name: value for name, value in {**values, **change}.items() if value is not None}
+    return "\t".join(["#fields", *what]), "\t".join(map(str, what.values()))
+
+
+header, line = table()
+print("As a table, in any order of the columns:", *read("#separator \\x09", header, line, line.replace("5.5", "-")))
+print("Without its head:", *read(line, name="headless.log"))
+print("Without a service, a duration and a uid:", *read(*table(service=None, duration=None, uid=None)))
+print("Without the state:", *read(*table(conn_state=None), name="stateless.log"))
+print("Without a port:", *read(*table(**{"id.orig_p": None}), name="portless.log"))
+print("Damaged:")
+for change in (
+    {"id.orig_h": "10.1.0"},
+    {"id.orig_h": "10.1.0.256"},
+    {"id.resp_h": "8.8.1.1.1"},
+    {"id.resp_h": "2003::1::2"},
+    {"id.resp_h": 8},
+    {"id.resp_p": 65536},
+    {"id.resp_p": -443},
+    {"id.resp_p": "4 43"},
+    {"local_resp": "X"},
+    {"duration": float("nan")},
+    {"duration": -100.1},
+    {"duration": "5.5.5"},
+    {"ts": float("nan")},
+    {"ts": "2023-14-11T22:13:20Z"},
+):
+    print("  %s:" % change, *read(json.dumps({**row, **change}), name="damaged.json"), *read(*table(**change), name="damaged.log"))
+print("  With half of a character:", *read(json.dumps({**row, "uid": "\ud800"}), name="damaged.json"))
+print("  With the highest port, and with IPv6:", *read(json.dumps({**row, "id.orig_h": "2003::1", "id.resp_h": "2003::ffff:8.8.1.1", "id.resp_p": 65535})))
+del row["local_orig"]
+print("Zeek does not know what is local:", *read(json.dumps(row), name="unknown.log"))
+print("Times in any format:", *map(learn.seconds, ("1700000000.25", "1700000000250", "2023-11-14T22:13:20.250000Z", "2023-11-14T22:13:20Z")))

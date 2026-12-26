@@ -48,12 +48,57 @@ netbase-learn: there is no logs/current/*.log yet
     logs/3.log to 0
 Lines that are damaged:
 netbase-learn: logs/2.log has lines that cannot be read: JSONDecodeError('Expecting property name enclosed in double quotes: line 2 column 1 (char 2)')
-netbase-learn: logs/2.log has lines that cannot be read: AttributeError("'int' object has no attribute 'get'")
-netbase-learn: logs/2.log has lines that cannot be read: UnicodeDecodeError('utf-16-le', b'\xff\xfe\n', 2, 3, 'truncated data')
+netbase-learn: logs/2.log has lines that cannot be read: TypeError("'int' object is not subscriptable")
+netbase-learn: logs/2.log has lines that cannot be read: UnicodeDecodeError('utf-8', b'\xff\xfe\n', 0, 1, 'invalid start byte')
 netbase-learn: logs/2.log has lines that cannot be read: KeyError('obs_interval')
-netbase-learn: logs/2.log has lines that cannot be read: ZeroDivisionError('integer division or modulo by zero')
+netbase-learn: logs/2.log has lines that cannot be read: RecursionError
   1800 from logs/2.log at 10000
   Open: 0
   Read:
-    logs/2.log to 604
+    logs/2.log to 500462
     logs/3.log to 0
+netbase-learn: logs/1/parts.log has lines that cannot be read: ValueError('no peer or no interval')
+  {'peer': 1}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'obs_interval': 0}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'obs_interval': -300}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'obs_interval': inf}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'obs_interval': 1e-300}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'obs_interval': 86401}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+netbase-learn: logs/1/parts.log has lines that cannot be read: UnicodeEncodeError('utf-8', '{"peer": "\ud800", "obs_interval": 300, "address": "10.1.0.1", "starttime": 600, "endtime": 700, "counts": [], "values": [], "more": [], "stats": []}', 10, 11, 'surrogates
+  {'peer': '\ud800'}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'values': ['ip_labels=\udfff']}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'endtime': 1000000000000000000000000000000}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'endtime': -1}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'counts': ['out_orig_bytes_sent=9007199254740992']}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'more': ['ext_hosts=99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'stats': ['out_dur=1,1e308,1,1']}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'stats': ['out_dur=1e308,1,1,1']}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'stats': ['out_dur=1,1,-1e308,1']}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'address': '10.1.0'}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+netbase-learn: logs/1/parts.log has lines that cannot be read: TypeError("'<=' not supported between instances of 'int' and 'str'")
+  {'starttime': '600'}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'starttime': -1}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'endtime': nan}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'endtime': inf}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'counts': 5}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+netbase-learn: logs/1/parts.log has lines that cannot be read: AttributeError("'int' object has no attribute 'partition'")
+  {'counts': [5]}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'counts': ['out_orig_conns']}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'counts': ['out_orig_conns=-1']}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'counts': ['ip_labels=1']}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'counts': ['starttime=1']}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'more': ['ext_hosts=1.5']}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'values': [None]}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'stats': ['out_dur=1,1,1']}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'stats': ['out_dur=0,0,0,0']}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'stats': ['out_dur=1,nan,1,1']}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'stats': ['out_dur=1,1,2,1']}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'stats': ['out_dur=1,1,1,inf']}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+  {'done_until': '600'}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+netbase-learn: logs/1/parts.log has lines from the future. They are left out.
+  {'done_until': nan}: {'peer': 'a', 'obs_interval': 300, 'done_until': 900}
+These are not:
+  {'values': ['ip_labels=\ud83d\ude00']}: {'starttime': 600, 'endtime': 700, 'ip_labels': ['😀']}
+  {'counts': ['out_orig_bytes_sent=9007199254740991']}: {'starttime': 600, 'endtime': 700, 'out_orig_bytes_sent': 9007199254740991}
+  {'obs_interval': 1}: {'starttime': 600, 'endtime': 700}
+  {'obs_interval': 86400}: {'starttime': 600, 'endtime': 700}

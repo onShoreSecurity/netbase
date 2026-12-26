@@ -4,7 +4,9 @@
 # @TEST-EXEC: sh -c 'mkdir 1 && cd 1 && zeek -C -r ../1.pcap "$1" LogAscii::use_json=T' sh %INPUT
 # @TEST-EXEC: sh -c 'mkdir 2 && cd 2 && zeek -C -r ../2.pcap "$1" LogAscii::use_json=T LogAscii::json_timestamps=JSON::TS_ISO8601' sh %INPUT
 # @TEST-EXEC: sh -c 'mkdir 3 && cd 3 && zeek -C -r ../3.pcap "$1" LogAscii::use_json=T LogAscii::json_timestamps=JSON::TS_MILLIS' sh %INPUT
-# @TEST-EXEC: netbase-learn run --conn '?/conn.log' --once --learn-days 1 --suppressions suppressions.tsv >notice.log
+# @TEST-EXEC: netbase-learn run --conn '?/conn.log' --once --learn-days 1 --suppressions suppressions.tsv >notice.log 2>stderr
+# There is nothing to complain about.
+# @TEST-EXEC: test ! -s stderr
 # @TEST-EXEC: python3 output.py >output
 # @TEST-EXEC: btest-diff output
 
@@ -92,6 +94,8 @@ for path in sorted(glob.glob("?/conn.log")):
     print("%s: %s contacts of 10.1.0.1 with 8.8.1.1" % (path, "some" if sum("8.8.1.1" in x for x in open(path)) > 9 else "no"))
 for line in open("notice.log"):
     notice = json.loads(line)
+    if notice["note"] != "Netbase::Beacon":
+        continue
     # The connection it points to is one of them.
     uid = any(notice["uid"] in x and notice["src"] in x and notice["dst"] in x for path in glob.glob("?/conn.log") for x in open(path))
     print("%.1f h: %s [%s] uid found: %s" % ((notice["ts"] - 1700000000) / 3600, notice["msg"], notice["sub"], uid))

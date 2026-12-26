@@ -26,22 +26,22 @@ def new_host(day, hour, what, labels=LABELS):
     print("  day %d, %d:00, %s: sends %s, up to %s, with %s long connections, up to %s" % (day, hour, what, *numbers))
 
 
-print("40 hosts do the same every night. Two of them did more on day 30, and one had long connections:")
+print("40 hosts do the same every night. Two of them did more on day 37, and one had long connections:")
 volumes = learn.Volumes()
-for i in range(46 * 24):
+for i in range(53 * 24):
     day, hour = divmod(i, 24)
     rows = {}
     for n in range(40):
-        sent = {(30, 0): 10**12, (30, 1): 10**11}.get((day, n), 10**9)
-        rows["10.1.0.%d" % n] = row(sent if hour == 2 and day < 35 else 0, day == 30 and n == 2)
+        sent = {(37, 0): 10**12, (37, 1): 10**11}.get((day, n), 10**9)
+        rows["10.1.0.%d" % n] = row(sent if hour == 2 and day < 42 else 0, day == 37 and n == 2)
     list(volumes.judge((MONDAY + i * HOUR, HOUR), rows))
-    if i + 1 in (35 * 24, 46 * 24):
+    if i + 1 in (42 * 24, 53 * 24):
         new_host(day + 1, 2, "a new one")
         new_host(day + 1, 3, "a new one")
         new_host(day + 1, 2, "one with other labels", LABELS[:1])
 # This is what a slow process still had to say.
-list(volumes.judge((MONDAY + 45 * DAY + 2 * HOUR, HOUR), {"10.1.0.1": row()}))
-new_host(46, 2, "after a late row")
+list(volumes.judge((MONDAY + 52 * DAY + 2 * HOUR, HOUR), {"10.1.0.1": row()}))
+new_host(53, 2, "after a late row")
 
 print("One of two hosts sends 1 GB every night, and is gone after day 10:")
 volumes = learn.Volumes()
