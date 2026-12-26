@@ -88,9 +88,12 @@ event Software::register(info: Software::Info)
             $val=s
         ]];
 
+    # This may run on a proxy, which does not know the time of the packets.
+    local ts = info?$ts ? info$ts : network_time();
+
     if ( |pkg[info$host]| > 0 )
         {
-        Netbase::SEND(info$host, pkg[info$host]); 
+        Netbase::SEND(info$host, pkg[info$host], ts); 
         }
     }
 
@@ -127,9 +130,12 @@ event Software::version_change(old: Software::Info, new: Software::Info)
             $val=s
         ]];
 
+    # This may run on a proxy, which does not know the time of the packets.
+    local ts = new?$ts ? new$ts : network_time();
+
     if ( |pkg[new$host]| > 0 )
         {
-        Netbase::SEND(new$host, pkg[new$host]); 
+        Netbase::SEND(new$host, pkg[new$host], ts); 
         }
     }
 

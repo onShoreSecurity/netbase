@@ -20,9 +20,9 @@ for i, fifo in enumerate(fifos):
     for port in map(int, sys.argv[1:]):
         t.tcp(start, ("10.1.0.1", port), (f"8.8.8.{i}", port), b"hello")
         t.tcp(start, ("10.1.0.1", port), (f"8.8.8.{i}", 1000 * port + i), b"hello")
-    # Zeek is finished with these 5 seconds later. The end of the interval comes with the very last
-    # packet, and after that there is none that makes Zeek write out what it has in its buffers.
-    for at in (5.5, 20):
+    # Zeek is finished with these 5 seconds later, and with the interval a packet or two after its
+    # end. After that, there are no more that make Zeek write out what it has in its buffers.
+    for at in (5.5, 20, 20.1, 20.2):
         t.udp(start + at, ("8.8.4.4", 1), ("8.8.8.8", 1), b"tick")
     fifo.write(HEADER + b"".join(record(*x) for x in sorted(t.frames, key=lambda x: x[0])))
 time.sleep(60)

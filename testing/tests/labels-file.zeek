@@ -16,7 +16,8 @@ global rows = 0;
 
 event observe()
     {
-    Netbase::SEND(10.1.0.1, set(Netbase::observable($name="total_conns")));
+    # In the next interval, because this one can end before Zeek has read the file.
+    Netbase::SEND(10.1.0.1, set(Netbase::observable($name="total_conns")), current_time() + Netbase::obs_interval);
     }
 
 event Netbase::write_obs_log(rec: Netbase::observation)

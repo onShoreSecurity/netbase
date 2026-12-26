@@ -25,7 +25,7 @@ redef Cluster::Backend::ZeroMQ::connect_xsub_endpoint = endpoint_at("PROXY_1_POR
 # How long the proxies go on after that.
 const linger = 1 sec &redef;
 
-global done: event();
+global worker_done: event();
 global stop_node: event();
 
 event stop_node()
@@ -60,14 +60,14 @@ event zeek_init()
 event Pcap::file_done(path: string)
     {
 @if ( Version::at_least("7.1.0") )
-    Cluster::publish(Cluster::proxy_topic, done);
+    Cluster::publish(Cluster::proxy_topic, worker_done);
 @else
-    Broker::publish(Cluster::proxy_topic, done);
+    Broker::publish(Cluster::proxy_topic, worker_done);
 @endif
     }
 @endif
 
-event done()
+event worker_done()
     {
     if ( ++workers_done == 2 )
         schedule linger { stop_node() };

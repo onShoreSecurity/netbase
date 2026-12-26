@@ -10,9 +10,9 @@ One way to accomplish this is to make running observations of things that can th
 
 Netbase, short for Network Baseliner, is a Zeek framework aimed at helping you do just that.  By creating a running record of quantitative observations about network device activity it provides data points that can be compared to one another across several dimensions and analyzed manually, visually or statistically.  
 
-Netbase uses a device-centric approach to capturing observations, specifically, the observations it logs describe activity from the perspective of each active, _monitored_ host (more on monitored hosts below).  When an IP address is active on the network, Netbase begins recording a wide variety of observations over a finite time interval.  At the end of the interval, an entry is written to the Netbase log stream containing the metrics that describe the devices activity in that timeframe, then the interval timer resets.  A connection counts in the interval in which it ends.  Hosts that did not send anything, such as the unused addresses a scan runs into, do not get an entry.
+Netbase uses a device-centric approach to capturing observations, specifically, the observations it logs describe activity from the perspective of each active, _monitored_ host (more on monitored hosts below).  When an IP address is active on the network, Netbase begins recording a wide variety of observations over a finite time interval (`Netbase::obs_interval`, 5 minutes).  After the end of the interval, an entry is written to the Netbase log stream containing the metrics that describe the devices activity in that timeframe.  Intervals go by the time in the packets and are the same for all hosts: they start at multiples of their length, such as 10:00 and 10:05.  A connection counts in the interval in which Zeek is finished with it: 5 seconds after a TCP connection ends, or a minute after the last packet of a UDP one.  Hosts that did not send anything, such as the unused addresses a scan runs into, do not get an entry.
 
-Netbase runs on Zeek 5.0 and later.  Detection (see below) needs Zeek 7.2.
+Netbase runs on Zeek 5.0 and later.  Only [first-seen detection](#detection-and-tuning) needs more than that: Zeek 7.2 and Redis.
 
 # Netbase Structure 
 
@@ -223,12 +223,10 @@ host's traffic and writes a row of its own for it, so the rows have to be **merg
   do not carry what it takes to tell. Only the numbers of unique hosts (`int_host_cnt`,
   `ext_host_cnt`, `int_client_cnt`, `ext_client_cnt`) add up if the traffic is split by pairs of
   addresses.
-* The interval of a host starts with the first thing a process sees of it, so the rows of
-  different processes cover different periods.
 
-Changing that is the first step of the plan in `ROADMAP.md`. Until then, evaluate *numeric*
-thresholds where the rows have been merged: the counts of a single process are only a fraction
-of the host's true totals.
+The intervals are the same in all processes. Making the rest add up is the first step of the plan in
+`ROADMAP.md`. Until then, evaluate *numeric* thresholds where the rows have been merged: the counts
+of a single process are only a fraction of the host's true totals.
 
 The detection state deliberately lives in Redis rather than in the memory of a process, and
 first-seen checks use an atomic test-and-set, so parallel processes share one consistent
@@ -269,8 +267,9 @@ path. `testing/scripts/cluster` does that. Zeek's own tests do it, too, for exam
 
 * **Start and end:** what the workers send to the proxies, and the proxies to the manager, is lost
   if the other one is not up. So start the manager first, then the proxies, and end them in the
-  opposite order. Up to Zeek 7.1, a node that does not find another one only tries again after a
-  minute. Let the workers wait for the proxies (Zeek 6.0 and later):
+  opposite order. A worker that stops with ten thousand open connections can lose some of its last
+  observations if the machine is busy. Up to Zeek 7.1, a node that does not find another one only
+  tries again after a minute. Let the workers wait for the proxies (Zeek 6.0 and later):
 
   ```
   @if ( Cluster::is_enabled() && Cluster::local_node_type() == Cluster::WORKER )
@@ -287,11 +286,14 @@ path. `testing/scripts/cluster` does that. Zeek's own tests do it, too, for exam
   @endif
   ```
 
-* **Time:** the proxies go by their own clock and not by the time of the packets. The times in a
-  row or a Notice tell when the proxies dealt with it. If the workers catch up on an hour of
-  traffic within a minute, it ends up in the rows of that minute. With `zeek --pseudo-realtime`,
-  a worker reads a file only as fast as it was recorded, so that at least the intervals have the
-  right length.
+* **Time:** the rows go by the time in the packets, however fast the workers read them. The
+  proxies log an interval once all workers are past its end. They do not wait for one that has
+  been quiet for the length of an interval, and for none if there are more than 50,000 open
+  observations (`Netbase::max_open_observations`, about 8 kB each). What comes later than that
+  goes into further rows of the same interval, which have to be merged like those of several
+  processes. A worker of a cluster does not exit at the end of its pcap. Stop the workers then, or
+  the last interval is only logged after they have been quiet for that long. The times of
+  first-seen Notices are still those of the proxies' clocks.
 
 ## Packets from files and FIFOs
 
@@ -308,10 +310,12 @@ path. `testing/scripts/cluster` does that. Zeek's own tests do it, too, for exam
 * **Waiting for Redis:** Zeek stands still until Redis has answered. That takes about 0.1 ms per
   check if Redis runs on the same machine. If it hangs or takes much longer than that, Zeek goes on
   without it after 5 to 20 seconds, and tries again after 5 minutes (`Netbase::redis_reconnect_max`).
+* **Quiet FIFOs:** without packets, time stands still for Zeek. An interval is only logged once there
+  are packets from after its end, and then a few hosts at a time.
 * **Stopping:** Zeek logs the open intervals at the end of its input, and on a SIGTERM while
   packets come in. It does not react to a SIGTERM while it waits for a packet, so end the program
-  that writes to the FIFO first. A SIGKILL loses the open interval of every host. The baseline
-  and the Notices raised so far are safe.
+  that writes to the FIFO first. A SIGKILL loses the open interval of every host, and what is not
+  logged yet of the one before. The baseline and the Notices raised so far are safe.
 * **Old captures:** to learn from them, read them with `learning_mode = T`. Then set
   `learning_mode = F` and `learning_window = 0 secs`, because the baseline is new by the clock.
   Give experiments a `Netbase::redis_key_prefix` of their own, or they change the baseline of
