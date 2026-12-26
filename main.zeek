@@ -21,23 +21,31 @@ export {
     ## the observables that are being tracked for each monitored host. 
     type observation: record {
         address: addr &log &optional;
+        ## The interval, by the time in the packets.  It is shorter than obs_interval if the
+        ## packets started or ended in the middle of it.
         starttime: time &log &optional;
         endtime: time &log &optional;
     } &redef;
 
-    ## Amount of time observations are tracked before being written to the log 
+    ## Amount of time observations are tracked before being written to the log, by the time in
+    ## the packets.  Intervals start at multiples of it, so that they are the same for all hosts
+    ## and in all Zeek processes.
     const obs_interval: interval = 5 mins &redef;
 
-    ## Function called when an entry expires from the observations table. 
-    ## It converts unique lists to counts, prepares the entry for logging
-    ## and sends it on to the logging framework.  
-    global close_obs: function(data: table[addr] of observation, idx: addr): interval;
-
     ## Table for housing running observations for monitored IP addresses.  The observations
-    ## table is distributed across proxy nodes in the cluster using the data partitioing API. 
-    ## Arbitrary time buckets are created using the &create_expire attribute, when a key 
-    ## expires from the table the close_obs function is executed to prepare the record for logging. 
-    global observations: table[addr] of observation = table() &create_expire=obs_interval &expire_func=close_obs;  # <-- CHANGE ME
+    ## table is distributed across proxy nodes in the cluster using the data partitioning API.
+    ## This is the table of the interval that the add_observables event at hand belongs to.
+    ## There can be several open intervals, for example while some workers of a cluster are ahead
+    ## of others in the pcaps they read.
+    global observations: table[addr] of observation = table();
+
+    ## The number of observations in all intervals that are still open.
+    global open_observations: function(): count;
+
+    ## If there are more open observations than this, a proxy does not wait any longer for the
+    ## workers that are behind the others.  What it still gets from them for an interval that it
+    ## has already logged goes into further rows.  An observation takes about 8 kB of memory.
+    const max_open_observations = 50000 &redef;
 
     ## Event executed when preparing an observation for logging. 
     global log_observation: event(p: Netbase::observation);
@@ -79,8 +87,9 @@ export {
     global update_numstats: function(rec: numstats, val: double): numstats;
 
     ## Function for publishing observables to the proxy pool. Used in Netbase modules
-    ## to ensure consistent hanlding of observables. 
-    global SEND: function(ip: addr, obs: set[observable]);
+    ## to ensure consistent hanlding of observables.  They belong to the interval that ts is in.
+    ## Without ts, that is the time of the current packet, which only a worker knows.
+    global SEND: function(ip: addr, obs: set[observable], ts: time &default=double_to_time(0.0));
 
     ## Reusable table type for temporary storage of observables within event handlers.
     ## The observables table is typically instantiaded as a local variable, then used 
@@ -99,8 +108,20 @@ export {
     ## (e.g. an empty set). 
     global customize_obs: hook(ip: addr, observations: table[addr] of observation);
 
-    ## Event used by publish_hrw to invoke handling on the receiving node. 
-    global add_observables: event(ip: addr, pkg: set[observable]);
+    ## Event used by publish_hrw to invoke handling on the receiving node.  Handlers that do not
+    ## need the time can leave it out, but have to give the other parameters these names.  To raise
+    ## this event, call SEND.
+    global add_observables: event(ip: addr, obs: set[observable], ts: time);
+    global add_observables: event(ip: addr, obs: set[observable]);
+
+    ## Event by which a worker tells the proxies how far it is in its packets, and whether that
+    ## was the last one.
+    global worker_at: event(name: string, at: time, done: bool, hops: count);
+
+    ## Event executed when the observations of all intervals before this time have been logged.  Only
+    ## a worker of a cluster that was quiet for the length of an interval, and then goes on with older
+    ## packets than the other workers, can still add to them.
+    global intervals_done: event(until: time);
 
     ## Addresses that never belong to a host, although they might fall within monitored
     ## networks: unspecified, multicast and broadcast.  The broadcast address of a subnet,
@@ -167,6 +188,12 @@ export {
     ## Function to calculate PCR using the provided counts which are presumably 
     ## originator bytes (o) and responder bytes (r)
     global calc_pcr: function(o: count, r: count): double;
+
+    ## The payload that one side of a connection sent.  For TCP, Zeek takes it from the sequence
+    ## numbers, so that it is right even if packets are missing.  But a few packets with odd numbers
+    ## look like many GB.  So it counts only as long as it is not far above what Zeek saw, or knows
+    ## that it missed.
+    global bytes_sent: function(c: connection, by: endpoint): count;
 }
 
 function is_clock_ahead(): bool
@@ -200,7 +227,14 @@ function report_clock()
 @endif
     }
 
-function SEND(ip: addr, obs: set[observable])
+@if ( Cluster::is_enabled() && Cluster::local_node_type() == Cluster::WORKER )
+global tell_time: function(done: bool);
+
+# When this worker last told the proxies how far it is, by the clock.
+global told_time = double_to_time(0.0);
+@endif
+
+function SEND(ip: addr, obs: set[observable], ts: time)
     {
     if ( is_clock_ahead() )
         {
@@ -208,13 +242,26 @@ function SEND(ip: addr, obs: set[observable])
         return;
         }
 
+@if ( Cluster::is_enabled() && Cluster::local_node_type() == Cluster::WORKER )
+    # It can take longer to read packets from a file than it took to capture them. The proxies must
+    # not think that this worker is gone.
+    if ( current_time() - told_time > obs_interval / 5 )
+        tell_time(F);
+@endif
+
+    if ( ts == double_to_time(0.0) )
+        ts = network_time();
+    else if ( ts - current_time() > max_clock_lead )
+        # From a worker whose clock is ahead. It reports that itself.
+        return;
+
     # Software::register runs on a proxy, the one that all other observables of the host go to
     # as well. They have to stay there: publish_hrw never picks the node it is called on, so
     # another proxy would start a second observation of the same host.
     if ( Cluster::is_enabled() && Cluster::local_node_type() != Cluster::PROXY )
-        Cluster::publish_hrw(Cluster::proxy_pool, ip, add_observables, ip, obs);
+        Cluster::publish_hrw(Cluster::proxy_pool, ip, add_observables, ip, obs, ts);
     else
-        event Netbase::add_observables(ip, obs);
+        event Netbase::add_observables(ip, obs, ts);
     }
 
 # Event called when its time to write an observation to the log stream. 
@@ -305,20 +352,6 @@ function update_numstats(rec: numstats, value: double): numstats
     return rec;
     }
 
-# Function to handle expiring observations
-function close_obs(data: table[addr] of observation, idx: addr): interval 
-    {
-    # Set the endtime 
-    data[idx]$endtime = log_time();
-
-    # Event for handling by other scripts to update fields 
-    # before the observation is logged 
-    event Netbase::log_observation(data[idx]);
-
-    # Expire the entry now
-    return 0 secs;
-    }
-
 # Function to calculate PCR given two numbers (presumably byte counts)
 # we're not doing any safety checks so caller must ensure valid 
 # args are supplied. 
@@ -330,46 +363,85 @@ function calc_pcr(o: count, r: count): double
     return ( n / d );
     }
 
+function bytes_sent(c: connection, by: endpoint): count
+    {
+    if ( by?$num_bytes_ip && by$size > 10 * by$num_bytes_ip + c$conn$missed_bytes )
+        return by$num_bytes_ip;
+
+    return by$size;
+    }
+
 # Add pcr to all connections where data was exchanged 
 event connection_state_remove (c: connection) &priority=3 
     {
-    
-    if ( ! c$orig?$size || ! c$resp?$size ) {
+    if ( ! c$orig?$size || ! c$resp?$size )
         return;
-    }
-    else if (c$orig$size == 0 && c$resp$size == 0 ) {
-        return;   
-    }
-    else {
-        c$conn$pcr = calc_pcr(c$orig$size, c$resp$size);
-    }
-}
 
-# Drop local suppression cache on workers to force HRW key repartitioning.
-#   Taking the lead from known_hosts here...  
-@if ( ! Cluster::is_enabled() || Cluster::local_node_type() == Cluster::WORKER ) 
-event Cluster::node_up(name: string, id: string)
-    {
-    Netbase::observations = table();
+    local from_orig = bytes_sent(c, c$orig);
+    local from_resp = bytes_sent(c, c$resp);
+    if ( from_orig > 0 || from_resp > 0 )
+        c$conn$pcr = calc_pcr(from_orig, from_resp);
     }
-@endif
-
-# Drop local suppression cache on workers to force HRW key repartitioning.
-#   Taking the lead from known_hosts here again...  
-@if ( ! Cluster::is_enabled() || Cluster::local_node_type() == Cluster::WORKER ) 
-event Cluster::node_down(name: string, id: string)
-    {
-    Netbase::observations = table();
-    }
-@endif
 
 @if ( ! Cluster::is_enabled() || Cluster::local_node_type() == Cluster::PROXY )
+# The observations of all open intervals, by the start of the interval.
+global open_intervals: table[time] of table[addr] of observation = table();
+
+# How far the workers are in their packets, and when they said so by the clock of this node. A
+# process without a cluster is its own worker.
+type progress: record {
+    at: time;
+    heard: time;
+};
+global workers: table[string] of progress = table();
+global heard_of_workers = F;
+
+# The first and the last time that there were packets.
+global first_packet = double_to_time(0.0);
+global last_packet = double_to_time(0.0);
+
+# All workers have passed this time.
+global passed = double_to_time(0.0);
+
+# Whether there is a log_intervals event on its way.
+global logging = F;
+
+# Up to when there was an intervals_done.
+global done_until = double_to_time(0.0);
+
+# The start of the interval that a time is in.
+function interval_start(t: time): time
+    {
+    local len = interval_to_double(obs_interval);
+    return double_to_time(floor(time_to_double(t) / len) * len);
+    }
+
+function open_observations(): count
+    {
+    local n = 0;
+    for ( start, hosts in open_intervals )
+        n += |hosts|;
+    return n;
+    }
+
+function saw_packets(at: time)
+    {
+    # From a worker that ended before it had any
+    if ( at == double_to_time(0.0) )
+        return;
+
+    if ( first_packet == double_to_time(0.0) || at < first_packet )
+        first_packet = at;
+    if ( at > last_packet )
+        last_packet = at;
+    }
+
 # Function to start observing for the provided IP. 
-function start_obs(ip: addr) 
+function start_obs(ip: addr, start: time)
     {
     if ( Netbase::is_monitored(ip) )
         {
-        observations[ip] = [$address=ip,$starttime=network_time()];
+        observations[ip] = [$address=ip,$starttime=start];
 
         # Hook for allowing other scripts to modify the observation 
         # table. Mainly so scripts can initialize any 
@@ -380,20 +452,236 @@ function start_obs(ip: addr)
 
 # High priority handler to ensure the IP observation record exists in the table before 
 # any new values are stored. 
-event Netbase::add_observables(ip: addr, obs: set[observable]) &priority=100
+event Netbase::add_observables(ip: addr, obs: set[observable], ts: time) &priority=100
     {
+    local start = interval_start(ts);
+    if ( start !in open_intervals )
+        open_intervals[start] = table();
+    observations = open_intervals[start];
+
     if ( ip !in observations ) 
         {
-        Netbase::start_obs(ip);
+        Netbase::start_obs(ip, start);
         }  
+
+    saw_packets(ts);
     }
 
-# Log the observations that are still open when Zeek shuts down. Table entries do not
-# expire on exit, so without this the last interval of every host would be lost.
+function close_obs(obs: observation)
+    {
+    obs$endtime = obs$starttime + obs_interval;
+    if ( last_packet < obs$endtime )
+        obs$endtime = last_packet;
+    if ( first_packet > obs$starttime )
+        obs$starttime = first_packet;
+
+    # Event for handling by other scripts to update fields 
+    # before the observation is logged 
+    event Netbase::log_observation(obs);
+    }
+
+# The start of the first open interval. There has to be one.
+function first_interval(): time
+    {
+    local first = last_packet;
+    for ( start in open_intervals )
+        {
+        if ( start < first )
+            first = start;
+        }
+    return first;
+    }
+
+# Log the intervals that are over. They end for all hosts at the same time, so this does it bit by
+# bit, and Zeek takes care of packets in between. With 3000 hosts, that takes a tenth of an interval,
+# with 50000 half of it.
+event log_intervals()
+    {
+    local start = |open_intervals| > 0 ? first_interval() : passed;
+    local too_many = |open_intervals| > 1 && open_observations() > max_open_observations;
+    if ( start + obs_interval > passed && ! too_many )
+        {
+        logging = F;
+        if ( interval_start(passed) > done_until )
+            {
+            done_until = interval_start(passed);
+            event Netbase::intervals_done(done_until);
+            }
+        return;
+        }
+
+    local hosts = open_intervals[start];
+    # With netbase_parts.log, a host takes about 0.2 ms.
+    local at_once = |hosts| / 250 + 25;
+    local some: vector of addr = vector();
+    for ( ip in hosts )
+        {
+        some += ip;
+        if ( |some| == at_once )
+            break;
+        }
+
+    for ( i in some )
+        {
+        close_obs(hosts[some[i]]);
+        delete hosts[some[i]];
+        }
+
+    if ( |hosts| == 0 )
+        delete open_intervals[start];
+
+    # No breaks if the next interval is over, too, if there are too many hosts to wait, or if the
+    # time does not go on any more.
+    if ( start + 2 * obs_interval <= passed || too_many || is_clock_ahead() )
+        event log_intervals();
+    else
+        schedule obs_interval / 1000 { log_intervals() };
+    }
+
+# An interval is over once all workers have passed its end. This does not wait for a worker that has
+# been quiet for the length of an interval: it may have no packets to read, or be gone.
+function look_at_workers()
+    {
+    # A proxy that has just started can have observations before it knows how far the workers are.
+    if ( ! heard_of_workers || last_packet == double_to_time(0.0) )
+        return;
+
+    passed = interval_start(last_packet) + obs_interval;
+    for ( name, worker in workers )
+        {
+        if ( worker$at < passed && current_time() - worker$heard <= obs_interval )
+            passed = worker$at;
+        }
+
+    if ( ! logging )
+        {
+        logging = T;
+        event log_intervals();
+        }
+    }
+
+event Netbase::worker_at(name: string, at: time, done: bool, hops: count)
+    {
+    # Observables of software get here by way of up to three more events, because the software
+    # framework compares versions on the proxies. This must not overtake them.
+    if ( hops < 3 )
+        {
+        event Netbase::worker_at(name, at, done, hops + 1);
+        return;
+        }
+
+    if ( ! heard_of_workers )
+        {
+        # The others may only be about to start.
+        heard_of_workers = T;
+        for ( node, info in Cluster::nodes )
+            {
+            if ( info$node_type == Cluster::WORKER )
+                workers[node] = [$at=double_to_time(0.0), $heard=current_time()];
+            }
+        }
+
+    if ( done )
+        delete workers[name];
+    else
+        workers[name] = [$at=at, $heard=current_time()];
+
+    saw_packets(at);
+    look_at_workers();
+    }
+
+# From a worker that crashed. What it said before can still be on its way, so this gets in line.
+event Cluster::node_down(name: string, id: string)
+    {
+    if ( Cluster::nodes[name]$node_type == Cluster::WORKER )
+        event Netbase::worker_at(name, double_to_time(0.0), T, 0);
+    }
+
+# Log the observations that are still open when Zeek shuts down, or the last interval of every host
+# would be lost.
 event zeek_done()
     {
-    for ( ip in observations )
-        close_obs(observations, ip);
+@if ( ! Cluster::is_enabled() )
+    if ( ! is_clock_ahead() )
+        saw_packets(network_time());
+@endif
+
+    while ( |open_intervals| > 0 )
+        {
+        local start = first_interval();
+        for ( ip, obs in open_intervals[start] )
+            close_obs(obs);
+        delete open_intervals[start];
+        }
+
+    if ( last_packet > double_to_time(0.0) )
+        {
+        done_until = last_packet;
+        event Netbase::intervals_done(done_until);
+        }
+    }
+@else
+function open_observations(): count
+    {
+    return 0;
+    }
+@endif
+
+@if ( ! Cluster::is_enabled() || Cluster::local_node_type() == Cluster::WORKER )
+# The time of the packets when it was last all right.
+global last_good_time = double_to_time(0.0);
+
+# Tells how far this process is in its packets, and whether there will be no more observations.
+function tell_time(done: bool)
+    {
+@if ( Cluster::is_enabled() )
+    told_time = current_time();
+@endif
+
+    if ( is_clock_ahead() )
+        done = T;
+    else
+        last_good_time = network_time();
+
+@if ( ! Cluster::is_enabled() )
+    event Netbase::worker_at(Cluster::node, last_good_time, done, 0);
+@else
+@ifdef ( Cluster::publish )
+    Cluster::publish(Cluster::proxy_topic, Netbase::worker_at, Cluster::node, last_good_time, done, 0);
+@else
+    Broker::publish(Cluster::proxy_topic, Netbase::worker_at, Cluster::node, last_good_time, done, 0);
+@endif
+@endif
+    }
+@endif
+
+# Look at the time whenever an interval ends, and four times in between.
+event look_at_time()
+    {
+@if ( ! Cluster::is_enabled() || Cluster::local_node_type() == Cluster::WORKER )
+    tell_time(F);
+@endif
+@if ( Cluster::is_enabled() && Cluster::local_node_type() == Cluster::PROXY )
+    look_at_workers();
+@endif
+
+    local step = interval_to_double(obs_interval) / 5;
+    local now = time_to_double(network_time());
+    schedule double_to_interval((floor(now / step) + 1) * step - now) { look_at_time() };
+    }
+
+event zeek_init()
+    {
+    # With the first packet, if there are any
+    schedule 1 usec { look_at_time() };
+    }
+
+@if ( Cluster::is_enabled() && Cluster::local_node_type() == Cluster::WORKER )
+# After everything else that a worker has to say. The proxies do not always notice by themselves that
+# it is gone.
+event zeek_done() &priority=-10
+    {
+    tell_time(T);
     }
 @endif
 

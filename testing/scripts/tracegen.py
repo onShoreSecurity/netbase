@@ -52,10 +52,11 @@ class Trace:
             self.segment(at + i / 1000, src, dst, flags, seq[src], seq[dst] if flags & ACK else 0, payload)
             seq[src] += len(payload) + bool(flags & (SYN | FIN))
 
-    def share(self, i, n):
-        """What the i-th of n processes gets if a program hands out the packets by pair of (IPv4) addresses."""
+    def share(self, i, n, ports=False):
+        """What the i-th of n processes gets if a program hands out the packets by pair of (IPv4) addresses,
+        or by addresses and ports."""
         part = Trace()
-        part.frames = [x for x in self.frames if sum(x[1][26:34]) % n == i]
+        part.frames = [x for x in self.frames if sum(x[1][26:38 if ports else 34]) % n == i]
         return part
 
     def write(self, path):

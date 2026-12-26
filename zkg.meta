@@ -4,6 +4,7 @@ description = Netbase (Network Baseliner): a device-centric Zeek framework that 
   per-host network activity into quantitative observables for baselining, tuning and
   anomaly detection.
 tags = zeek, baselining, anomaly detection, profiling, network security monitoring
+executables = learn/netbase-learn
 test_command = cd testing && btest -d
 depends =
   zeek >=5.0.0

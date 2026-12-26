@@ -1,5 +1,5 @@
 #!/bin/sh
-# cluster SCRIPT: run SCRIPT on a cluster of a manager, two proxies and two workers, each in a
+# cluster SCRIPT...: run SCRIPT on a cluster of a manager, two proxies and two workers, each in a
 # directory with its name. The workers read their packets, 1.pcap and 2.pcap, from a pipe.
 # SCRIPT has to load cluster-test.
 
@@ -7,10 +7,11 @@ export BTEST_BG_RUN_SLEEP=0
 # Up to Zeek 7.1, a node that does not find another one yet only tries again after a minute.
 export ZEEK_DEFAULT_CONNECT_RETRY=1
 for node in manager proxy-1 proxy-2; do
-    CLUSTER_NODE=$node btest-bg-run "$node" zeek "$1"
+    CLUSTER_NODE=$node btest-bg-run "$node" zeek "$@"
 done
 timeout 20 sh -c 'until [ -e manager/found-proxies ]; do sleep 0.1; done'
 for i in 1 2; do
-    CLUSTER_NODE=worker-$i btest-bg-run "worker-$i" "cat ../$i.pcap | zeek -C -r - $1"
+    # The second worker is always behind the first one.
+    CLUSTER_NODE=worker-$i btest-bg-run "worker-$i" "(sleep $i; cat ../$i.pcap) | zeek -C -r - $*"
 done
 btest-bg-wait 35
