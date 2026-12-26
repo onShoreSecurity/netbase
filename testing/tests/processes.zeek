@@ -1,6 +1,7 @@
-# @TEST-DOC: Four processes, each with its share of the packets, write everything it takes to get the rows that a single process logs for all packets.
+# @TEST-DOC: Four processes, each with its share of the packets from a FIFO, write everything it takes to get the rows that a single process logs for all packets.
 # @TEST-EXEC: python3 traffic.py
-# @TEST-EXEC: sh -c 'for i in 0 1 2 3; do (mkdir $i && cd $i && zeek -C -r ../$i.pcap "$1") || exit 1; done' sh %INPUT
+# @TEST-EXEC: mkfifo 0.fifo 1.fifo 2.fifo 3.fifo
+# @TEST-EXEC: sh -c 'for i in 0 1 2 3; do timeout 60 cat $i.pcap >$i.fifo & (mkdir $i && cd $i && zeek -C -r pcap::../$i.fifo "$1") || exit 1; done' sh %INPUT
 # @TEST-EXEC: zeek -C -r all.pcap %INPUT LogAscii::use_json=T
 # @TEST-EXEC: netbase-learn merge [0123]/netbase_parts.log >merged.log
 # @TEST-EXEC: python3 compare.py >output
