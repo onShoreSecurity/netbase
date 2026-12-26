@@ -1,4 +1,4 @@
-# @TEST-DOC: A cluster whose workers read their share of the packets as fast as they can, one behind the other, logs the same as a single process that reads them all.
+# @TEST-DOC: A cluster whose workers read their share of the packets as fast as they can, one behind the other, logs the same as a single process that reads them all. If the proxies cannot wait for the slower worker, there is still everything it takes to get these rows.
 # Before Zeek 6.0, a worker reads its first packet even if it is told to wait for the proxies.
 # @TEST-REQUIRES: zeek -e 'event zeek_init() { if ( Version::number < 60000 ) exit(1); }'
 # @TEST-PORT: MANAGER_PORT
@@ -6,15 +6,28 @@
 # @TEST-PORT: PROXY_2_PORT
 # @TEST-EXEC: python3 traffic.py
 # @TEST-EXEC: zeek -C -r all.pcap %INPUT
-# @TEST-EXEC: rows netbase.log starttime address total_conns int_host_cnt int_port_cnt ext_host_cnt ext_port_cnt int_resp_conns software >rows
+# @TEST-EXEC: sh fields netbase.log >rows
 # @TEST-EXEC: btest-diff rows
 # @TEST-EXEC: cluster %INPUT
-# @TEST-EXEC: rows manager/netbase.log starttime address total_conns int_host_cnt int_port_cnt ext_host_cnt ext_port_cnt int_resp_conns software | diff rows -
+# @TEST-EXEC: sh fields manager/netbase.log | diff rows -
+# @TEST-EXEC: mkdir limit && ln -s ../1.pcap ../2.pcap limit
+# @TEST-EXEC: sh -c 'cd limit && cluster "$1" Netbase::max_open_observations=1' sh %INPUT
+# @TEST-EXEC: test $(sh fields limit/manager/netbase.log | wc -l) -gt $(wc -l <rows)
+# @TEST-EXEC: sh fields netbase_parts.log >expected
+# @TEST-EXEC: sh fields limit/manager/netbase_parts.log | diff expected -
 
 @load cluster-test
 @load netbase
+@load netbase/parts
 
 redef Site::local_nets += { 10.0.0.0/8 };
+
+@TEST-START-FILE fields
+case $1 in
+    *parts.log) netbase-learn merge $1 | sed 's/"endtime": [0-9.]*, //' ;;
+    *) rows $1 starttime address total_conns int_host_cnt int_port_cnt ext_host_cnt ext_port_cnt int_resp_conns software ;;
+esac
+@TEST-END-FILE
 
 @TEST-START-FILE traffic.py
 from tracegen import Trace
