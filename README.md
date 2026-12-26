@@ -303,7 +303,8 @@ path. `testing/scripts/cluster` does that. Zeek's own tests do it, too, for exam
   the clock (`Netbase::max_clock_lead`). It then raises the Notice `Netbase::Clock_Ahead` and makes
   no more observations. It still logs what it saw before that, except for the connections that were
   open at that moment. Correct or drop such packets before they get to Zeek, and restart the
-  process.
+  process. Packets from the past, such as 1970, do less harm: where they begin a connection, each
+  of them counts as one.
 * **Waiting for Redis:** Zeek stands still until Redis has answered. That takes about 0.1 ms per
   check if Redis runs on the same machine. If it hangs or takes much longer than that, Zeek goes on
   without it after 5 to 20 seconds, and tries again after 5 minutes (`Netbase::redis_reconnect_max`).

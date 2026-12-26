@@ -196,7 +196,8 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
         add pkg[orig][[$name="ext_hosts", $val=cat(c$id$resp_h)]];
         add pkg[orig][[$name="out_orig_conns"]];
 
-        if ( c?$duration )
+        # If packets have wrong times, it can end before it began.
+        if ( c?$duration && c$duration >= 0 secs )
             {
             add pkg[orig][[$name="out_dur", $val=cat(interval_to_double(c$duration))]];
             if ( c$duration >= long_conn_threshold )
@@ -253,7 +254,7 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
             add pkg[orig][[$name="int_hosts", $val=cat(resp)]];
             add pkg[orig][[$name="int_orig_conns"]];
 
-            if ( c?$duration )
+            if ( c?$duration && c$duration >= 0 secs )
                 {
                 add pkg[orig][[$name="int_dur", $val=cat(interval_to_double(c$duration))]];
                 if ( c$duration >= long_conn_threshold )
