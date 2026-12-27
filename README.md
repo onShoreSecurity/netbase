@@ -292,7 +292,7 @@ time in UTC moves by an hour when the clocks change, and can be reported then.
 
 `--suppressions FILE` has what is not to be reported. An entry is what a Notice has in the field
 `sub`. It can begin with a host or a network, have a range of ports, and be for the ports of some servers
-only. Changes take effect at once.
+only. Changes take effect at once, also for what waits for the next Notice.
 
 ```
 # Google

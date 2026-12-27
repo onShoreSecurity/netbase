@@ -88,6 +88,8 @@ What is not to be reported is no news, and does not count as such later:
   10.1.0.1: 4/tcp [1 in 2.1 days, once in 5.64 days, 1/3.69 of the most]
   10.1.0.2: 3/tcp 4/tcp [1 in 2 days, once in 5.53 days, 1/3.77 of the most]
   So many hosts use them: 2 2 2 2
+Or it gets into the suppressions before the news is complete:
+  10.1.0.1: 2/tcp 3/tcp [0 in 47.0 hours, once in 9.79 days, 1/2 of the most]
 Rows that come late, by half a day and by more than a day:
   day 3.0: 10.1.0.1: 22/tcp [0 in 47.0 hours, once in 19.6 days, 1/1 of the most]
 A server that never opened a connection is known, too:

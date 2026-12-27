@@ -729,7 +729,15 @@ class Habits:
         now = now or self.now
         while self.queue and self.queue[0][0] <= now:
             _, host, kind = heapq.heappop(self.queue)
-            yield self.news.pop((host, kind))
+            news = self.news.pop((host, kind))
+            # By now, some of that can be in the suppressions.
+            news.found = [
+                (value, shown, server, uid)
+                for value, shown, server, uid in news.found
+                if not self.suppressed(news.source, "%s=%s" % (kind, value), server and server[0])
+            ]
+            if news.found:
+                yield news
 
     def score(self, news):
         """In how many days something like this is to be expected once, in powers of ten. What the
@@ -1738,12 +1746,20 @@ class Notices:
 
     def others(self, at):
         """One Notice about all hosts that did something unusual, but have none."""
-        what = "did something unusual."
-        if len(self.more) > SHOWN:
-            what += " Only the first %d are listed." % SHOWN
-        sub = ["%s|%s" % (host, ", ".join("unusual=" + field for field in fields)) for host, fields in self.more.items()]
-        self.sum_up(at, "Unusual_Activity", what, list(self.more), sub)
-        self.more, self.summed_up = {}, at
+        hosts, sub = [], []
+        for host, fields in self.more.items():
+            # By now, some of that can be in the suppressions.
+            what = ["unusual=" + field for field in fields if not self.suppressed(host, "unusual=" + field)]
+            if what:
+                hosts.append(host)
+                sub.append("%s|%s" % (host, ", ".join(what)))
+        self.more = {}
+        if hosts:
+            what = "did something unusual."
+            if len(hosts) > SHOWN:
+                what += " Only the first %d are listed." % SHOWN
+            self.sum_up(at, "Unusual_Activity", what, hosts, sub)
+            self.summed_up = at
 
     def first(self, news, habits, is_last):
         """One Notice for all ports, for example, that are new to a host."""

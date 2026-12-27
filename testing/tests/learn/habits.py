@@ -35,12 +35,12 @@ class Network:
             for host in self.hosts:
                 self.use(self.at, host, "443/tcp")
 
-    def use(self, at, address, *ports, kind="ext_port", server=None):
+    def use(self, at, address, *ports, kind="ext_port", server=None, shown="%s"):
         if self.habits.begin(BEGIN + at):
             self.say()
             host = self.habits.meet(address)
             for port in ports if host else ():
-                self.habits.add(host, kind, address, port, port, server and (server, port, "tcp"), "C1")
+                self.habits.add(host, kind, address, port, shown % port, server and (server, port, "tcp"), "C1")
         return self
 
     def news(self, at=None):
@@ -168,6 +168,17 @@ for i, server in enumerate((None, None, "8.8.1.1", "8.8.1.2")):
         network.use(3 * DAY + i * HOUR, address, "%d/tcp" % (i + 1), server=server)
 print(*("  " + line for line in network.news(4 * DAY)), sep="\n")
 print("  So many hosts use them:", *(network.habits.users["ext_port", "%d/tcp" % i] for i in (1, 2, 3, 4)))
+
+print("Or it gets into the suppressions before the news is complete:")
+suppressed = []
+network = Network(suppressed=lambda source, what, server: (source, what, server) in suppressed)
+network.until(3 * DAY)
+network.news(3 * DAY)
+for address in "10.1.0.1", "10.1.0.2":
+    network.use(3 * DAY, address, "1/tcp", "2/tcp", server="8.8.1.1").use(3 * DAY + 60, address, "3/tcp", shown="port %s")
+suppressed += [("10.1.0.1", "ext_port=1/tcp", "8.8.1.1"), ("10.1.0.2", "ext_port=1/tcp", "8.8.1.1")]
+suppressed += [("10.1.0.2", "ext_port=2/tcp", "8.8.1.1"), ("10.1.0.2", "ext_port=3/tcp", None)]
+print(*("  " + line for line in network.news(4 * DAY)), sep="\n")
 
 print("Rows that come late, by half a day and by more than a day:")
 network = Network()

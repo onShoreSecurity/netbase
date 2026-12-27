@@ -85,6 +85,15 @@ If a Notice can only list 3 hosts:
   0.08 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   0.17 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 external hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=ext_host_cnt]
   1.00 h: 4 more hosts did something unusual. Only the first 3 are listed. [10.1.0.2|unusual=long_conns, unusual=int_host_cnt, unusual=ext_host_cnt, 10.1.0.3|unusual=long_conns, unusual=int_host_cnt, 10.1.0.4|unusual=long_conns, unusual=int_host_cnt]
+Something of that gets into the suppressions before there is a Notice about it:
+  0.00 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
+  0.00 h: 1 more host did something unusual. [10.1.0.2|unusual=long_conns, unusual=int_host_cnt]
+  0.08 h: 10.1.0.2, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
+  1.00 h: 2 more hosts did something unusual. [10.1.0.3|unusual=int_host_cnt, 10.1.0.5|unusual=long_conns, unusual=int_host_cnt]
+All that waits does. The next one does not have to wait for another hour then:
+  1.08 h: 10.1.0.6, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
+  2.08 h: 10.1.0.8, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
+  2.08 h: 1 more host did something unusual. [10.1.0.9|unusual=long_conns, unusual=int_host_cnt]
 Two servers for each host:
   0 h: 4 hosts wait, and there is something left for 7
     3 more hosts began to contact 6 external servers regularly. Servers that are not in this list follow a day later. 4 other hosts follow in the next hours. [10.1.0.6|beacon=8.8.1.6:443/tcp, 10.1.0.7|beacon=8.8.1.7:443/tcp, 10.1.0.8|beacon=8.8.1.8:443/tcp]

@@ -158,6 +158,28 @@ unusual(HOUR)
 show_all()
 
 
+def suppress(*entries):
+    with open("suppressions.tsv", "w") as f:
+        f.writelines(entry + "\n" for entry in entries)
+
+
+print("Something of that gets into the suppressions before there is a Notice about it:")
+notices = learn.Notices("notice.log", "suppressions.tsv", 1, learn.State(":memory:"))
+suppress()
+unusual(0, 1, 2)
+unusual(300, 2, 3, 4, 5)
+suppress("10.1.0.3|unusual=long_conns", "10.1.0.4|unusual=long_conns, unusual=int_host_cnt")
+unusual(HOUR)
+show_all()
+print("All that waits does. The next one does not have to wait for another hour then:")
+unusual(HOUR + 300, 6, 7)
+suppress("unusual=long_conns", "unusual=int_host_cnt")
+unusual(2 * HOUR)
+suppress()
+unusual(2 * HOUR + 300, 8, 9)
+show_all()
+
+
 def several(what, first, others, hours=(0, 1, 2, 24, 25), popular=(), suppressed=()):
     """12 hosts begin to contact these servers at the same time. The first 5 get their own Notice. An hour
     later, something is in the suppressions."""
@@ -172,8 +194,7 @@ def several(what, first, others, hours=(0, 1, 2, 24, 25), popular=(), suppressed
     for hour in hours:
         beacons.now = BEGIN + hour * HOUR
         beacons.look(learning=False)
-        with open("suppressions.tsv", "w") as f:
-            f.writelines(entry + "\n" for entry in suppressed if hour)
+        suppress(*suppressed if hour else ())
         wait = notices.beacons(beacons)
         with open("beacons.log") as f:
             new = [json.loads(line) for line in f.readlines()[before:]]
