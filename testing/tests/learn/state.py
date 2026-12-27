@@ -78,6 +78,9 @@ def write(first, last):
                 for i, (host, began) in enumerate(SERVERS):
                     if hour >= began and (hour + i) % 24 < 20:
                         connect(start + minute * 60 + i, host, "8.8.%d.8" % i, "C%d" % (hour * i))
+            # Somebody asks one of them for something.
+            values = start + HOUR - 2, "Q", "8.9.1.1", 5000 + hour % 48, "10.1.0.4", 5000 + hour % 30
+            conn.write("%.6f\t%s\t%s\t%d\t%s\t%d\tudp\t-\t-\tSF\tF\tT\n" % values)
             for host in range(5):
                 port = "%d/%s" % (random.expovariate(0.1), random.choice(["tcp", "udp"]))
                 connect(start + HOUR - 1, host, "8.9.1.1", "D", port if host else "%d/tcp" % hour)
@@ -144,6 +147,8 @@ def now(day):
         len(beacons.series), (max(beacons.known.values()) - BEGIN) / DAY, beacons.days, (beacons.now - BEGIN) / DAY))
     for log, habits in run.habits.items():
         print("    habits from %s: hosts: %d, days: %d, until day %.1f" % (log, len(habits.hosts), habits.days, (habits.now - BEGIN) / DAY))
+    asked = habits.hosts["10.1.0.4"].asked.values()
+    print("    asked on %d UDP ports, last on day %d" % (len(asked), max(asked) - BEGIN // DAY))
     assert max(beacons.seen.began, beacons.seen.day) <= beacons.now and sum(beacons.servers.values()) == len(beacons.series)
     assert all(done <= learn.time.time() for done, _ in run.merger.writers.values())
     times = [json.loads(line)["ts"] for line in open("notice.log")]

@@ -196,7 +196,8 @@ WantedBy=multi-user.target
   20 minutes, the one after that about 80, and so on. So there are at most five a day about the external
   ports of a host, and five about the internal ones, but the last of them come hours after the traffic.
   UDP ports from 32768 up count as one, `32768-65535/udp`, because calls and the like use another one
-  each time. Only 51820, that of WireGuard, counts by itself. TCP ports from 32768 up on an internal
+  each time. Only 51820, that of WireGuard, counts by itself. The late answer of a server, which Zeek
+  takes for a new connection to such a port, does not count. TCP ports from 32768 up on an internal
   server also count as one, `32768-65535/tcp on 10.1.0.98`, because Windows gives other ones to its
   services whenever it starts.
 * **ASNs, countries and software** are reported about an hour after the connection, all new ones of a
@@ -240,7 +241,8 @@ WantedBy=multi-user.target
   network with 400 hosts, a port that nobody else used was always reported with 10 a day, and in half of
   all cases with one a day.
 * **Tunnels over high UDP ports,** except for WireGuard's, from a host that already used one of these
-  ports, for calls for example.
+  ports, for calls for example. The same goes for those that begin at a UDP port on which others
+  contacted the host that day or the day before, because they look like late answers.
 * **New services:** a host that begins to accept connections on another port. It only counts for those
   who connect to it.
 * **Rare contacts:** those more than four hours apart, or more than an hour and a half if the

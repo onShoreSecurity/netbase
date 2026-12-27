@@ -564,7 +564,7 @@ def nth_highest(n, scores, otherwise):
 class Known:
     """A host, and what it used in the last weeks."""
 
-    __slots__ = "name", "since", "last", "opens", "used", "recent"
+    __slots__ = "name", "since", "last", "opens", "used", "recent", "asked"
 
     def __init__(self, name, now, day, opens=False):
         self.name = name  # see host_of()
@@ -575,6 +575,7 @@ class Known:
         # By kind: the last days with something new. When that began, the value that the fewest hosts use,
         # and how many News there were.
         self.recent = {}
+        self.asked = {}  # UDP ports on which others contacted it, today or yesterday: the last day
 
 
 class News:
@@ -631,6 +632,7 @@ class Habits:
         for name, host in list(self.hosts.items()):
             for kind, values in host.used.items():
                 self.forget(kind, values, [value for value, last in values.items() if day - last > DAYS])
+            host.asked = {port: last for port, last in host.asked.items() if day - last <= 1}
             if day - host.last > DAYS:
                 del self.hosts[name]
         self.days += 1
@@ -766,6 +768,7 @@ class Habits:
                 host.used[kind] = {value: min(last, self.day) for value, last in values.items()}
             for kind, recent in host.recent.items():
                 host.recent[kind] = [[min(at, now), value, times] for at, value, times in recent]
+            host.asked = {port: min(last, self.day) for port, last in host.asked.items()}
 
 
 class Seen:
@@ -1227,23 +1230,21 @@ class Connections(Logs):
             raise ValueError("no addresses and ports, or not whether they are local")
         check_address(source)
         check_address(server)
-        if not port.isdigit() or int(port) > 65535:
-            raise ValueError("no port: " + port)
+        for text in port, source_port:
+            if not text.isdigit() or int(text) > 65535:
+                raise ValueError("no port: " + text)
         if state == "-":
             warn("%s has no conn_state. Without it, there are no Notices about new ports." % tail.path)
         from_inside, to_inside = (self.LOCAL[x] for x in local)
         if protocol not in ("tcp", "udp") or not (from_inside or to_inside):
             return None
-        established = state in self.ESTABLISHED
-        if protocol == "udp":
-            # From the port of a service to a random one: that is the late answer of a server.
-            established = state == "SF" and not int(port) >= EPHEMERAL > int(source_port)
+        established = state == "SF" if protocol == "udp" else state in self.ESTABLISHED
         start = seconds(start)
         # It is logged when it is over.
         end = start + (float(length) if length != "-" else 0)
         if not end >= 0:
             raise ValueError("no time")
-        return end, end, (start, source, (server, port, protocol), uid, service, from_inside, to_inside, established)
+        return end, end, (start, source, source_port, (server, port, protocol), uid, service, from_inside, to_inside, established)
 
 
 def seconds(text):
@@ -1275,7 +1276,7 @@ class State:
         "told": "source PRIMARY KEY, last",
         "seen": "name PRIMARY KEY, data",
         "habits": "log PRIMARY KEY, now, day, since, days",
-        "users": "log, host, since, last, opens, used, recent, PRIMARY KEY (log, host)",
+        "users": "log, host, since, last, opens, used, recent, asked, PRIMARY KEY (log, host)",
         "first": "log, host, source, kind, at, until, before, span, found",
         "written": "what PRIMARY KEY",
     }
@@ -1390,12 +1391,12 @@ class State:
             habits = x.habits[log]
             habits.now, habits.day, habits.since, habits.days = when
         days = {}  # every day only once in memory
-        for log, name, since, last, opens, used, recent in self.rows("users"):
+        for log, name, since, last, opens, used, recent, asked in self.rows("users"):
             host = x.habits[log].hosts[name] = Known(name, since, last, bool(opens))
             for kind, values in json.loads(used).items():
                 host.used[kind] = {sys.intern(value): days.setdefault(day, day) for value, day in values.items()}
                 x.habits[log].users.update((kind, value) for value in host.used[kind])
-            host.recent = json.loads(recent)
+            host.recent, host.asked = json.loads(recent), json.loads(asked)
         for log, *what, before, span, found in self.rows("first"):
             news = x.habits[log].news[what[0], what[2]] = News(*what, json.loads(before), span)
             news.found = json.loads(found)
@@ -1466,7 +1467,7 @@ class State:
             ),
             "habits": ((log, habits.now, habits.day, habits.since, habits.days) for log, habits in x.habits.items()),
             "users": (
-                (log, h.name, h.since, h.last, h.opens, json.dumps(h.used), json.dumps(h.recent))
+                (log, h.name, h.since, h.last, h.opens, json.dumps(h.used), json.dumps(h.recent), json.dumps(h.asked))
                 for log, habits in x.habits.items()
                 for h in habits.hosts.values()
             ),
@@ -1825,7 +1826,7 @@ class Run:
                             value = shown.rpartition("_")[0] if kind == "software" else shown
                             habits.add(host, kind, address, value, shown)
 
-    def connect(self, end, start, source, server, uid, service, from_inside, to_inside, established):
+    def connect(self, end, start, source, source_port, server, uid, service, from_inside, to_inside, established):
         """A connection from or to an internal host."""
         habits = self.habits["conn"]
         if not habits.begin(end):
@@ -1836,8 +1837,18 @@ class Run:
         if from_inside and not to_inside and service not in ("dns", "ntp"):
             self.beacons.add(end, start, source, server, uid)
         address, port, protocol = server
+        if established and protocol == "udp" and int(port) >= EPHEMERAL > int(source_port):
+            # From the port of a service to a random one: that is the late answer of a server, if it is one.
+            host = habits.hosts.get(host_of(source))
+            established = not (host and source_port in host.asked)
         if established and to_inside:
-            habits.meet(address, opens=False)
+            host = habits.meet(address, opens=False)
+            if host and protocol == "udp" and int(port) < EPHEMERAL:
+                host.asked.pop(port, None)
+                host.asked[port] = habits.day
+                if len(host.asked) > Habits.MOST:
+                    # Telephone systems use many. The one that nobody contacted for the longest time goes.
+                    del host.asked[next(iter(host.asked))]
         if established and from_inside:
             value = shown = port + "/" + protocol
             if int(port) >= EPHEMERAL:

@@ -20,7 +20,7 @@ run = learn.Run(args)
 
 
 def connect(at, host, port):
-    run.connect(at, at, "10.1.0.%d" % host, ("8.8.1.1", str(port), "tcp"), "C", "-", True, False, True)
+    run.connect(at, at, "10.1.0.%d" % host, "50000", ("8.8.1.1", str(port), "tcp"), "C", "-", True, False, True)
 
 
 for day in range(15 * 7):

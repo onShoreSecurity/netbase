@@ -9,6 +9,7 @@ import sys
 import learn
 
 sys.stderr = sys.stdout
+learn.Seen.SIZE = 1 << 10  # so that it starts fast, because that happens again for each case
 args = argparse.Namespace(parts=[], state=":memory:", notices=None, rows=None, suppressions=None, once=True)
 args.__dict__.update(max_hosts=100, notices_per_day=10, learn_days=14)
 
@@ -56,6 +57,39 @@ for state in "SF", "S0", "S1", "SHR":
 row.update({"service": "-"})
 for ports in (53, 40000), (32767, 32768), (40000, 32767), (32768, 65535), (123, 123), (40000, 51820), (51820, 51820):
     show(**dict(zip(("id.orig_p", "id.resp_p"), ports)))
+print("From port 5000 to 40000. That can be the late answer of a server:")
+answer = {**row, "id.orig_p": 5000, "id.resp_p": 40000}
+DAY = 86400
+question = {**row, "id.orig_h": "8.8.1.1", "id.resp_h": "10.1.0.1", "id.resp_p": 5000, "local_orig": False, "local_resp": True}
+
+
+def reply(what, *questions, **change):
+    rows = [{**question, **more} for more in questions] + [{**answer, **change}]
+    print("  %s: %s" % (what, " ".join(read(*map(json.dumps, rows), now=5 * DAY)[2]) or "nothing new"))
+
+
+reply("Nobody asked")
+reply("And nobody answers", conn_state="S0")
+reply("Somebody asked", {})
+reply("Another internal host did", {"id.orig_h": "10.1.0.2", "local_orig": True})
+reply("It did not answer then", {"conn_state": "S0"})
+reply("On another port", {"id.resp_p": 5001})
+reply("Another host", {"id.resp_h": "10.1.0.2"})
+reply("With TCP", {"proto": "tcp"})
+reply("And the answer is with TCP", {}, proto="tcp")
+reply("The answer goes to a low port", {}, **{"id.resp_p": 32767})
+reply("The answer goes to the lowest high port", {}, **{"id.resp_p": 32768})
+reply("It goes to 51820", {}, **{"id.resp_p": 51820})
+v6 = "2003::a1b2:c3d4:e5f6:1"
+reply("With an IPv6 address that has a random end", {"id.resp_h": v6}, **{"id.orig_h": v6})
+reply("It is from a high port", {"id.resp_p": 32768}, **{"id.orig_p": 32768})
+reply("A day later", {}, ts=100 + DAY)
+reply("Two days later", {}, ts=100 + 2 * DAY)
+reply("Two days later, asked again in between", {}, {"ts": 100 + DAY}, ts=100 + 2 * DAY)
+learn.Habits.MOST = 3
+four = [{"id.resp_p": port} for port in (5000, 5001, 5002, 5000, 5003, 40000, 40001)]
+for port in 5000, 5001, 5002:
+    reply("Asked on 4 ports with room for 3. From %d" % port, *four, **{"id.orig_p": port})
 print("High ports with TCP:")
 row.update({"proto": "tcp"})
 for inside in False, True:
@@ -88,6 +122,8 @@ for change in (
     {"id.resp_p": 65536},
     {"id.resp_p": -443},
     {"id.resp_p": "4 43"},
+    {"id.orig_p": 65536},
+    {"id.orig_p": "x"},
     {"local_resp": "X"},
     {"duration": float("nan")},
     {"duration": -100.1},

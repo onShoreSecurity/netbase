@@ -27,13 +27,34 @@ With UDP:
   conn_state: S0: a contact of nobody using nothing
   conn_state: S1: a contact of nobody using nothing
   conn_state: SHR: a contact of nobody using nothing
-  id.orig_p: 53, id.resp_p: 40000: a contact of nobody using nothing
-  id.orig_p: 32767, id.resp_p: 32768: a contact of nobody using nothing
+  id.orig_p: 53, id.resp_p: 40000: a contact of 10.1.0.1 using ext_port=32768-65535/udp
+  id.orig_p: 32767, id.resp_p: 32768: a contact of 10.1.0.1 using ext_port=32768-65535/udp
   id.orig_p: 40000, id.resp_p: 32767: a contact of 10.1.0.1 using ext_port=32767/udp
   id.orig_p: 32768, id.resp_p: 65535: a contact of 10.1.0.1 using ext_port=32768-65535/udp
   id.orig_p: 123, id.resp_p: 123: a contact of 10.1.0.1 using ext_port=123/udp
   id.orig_p: 40000, id.resp_p: 51820: a contact of 10.1.0.1 using ext_port=51820/udp
   id.orig_p: 51820, id.resp_p: 51820: a contact of 10.1.0.1 using ext_port=51820/udp
+From port 5000 to 40000. That can be the late answer of a server:
+  Nobody asked: ext_port=32768-65535/udp
+  And nobody answers: nothing new
+  Somebody asked: nothing new
+  Another internal host did: int_port=5000/udp
+  It did not answer then: ext_port=32768-65535/udp
+  On another port: ext_port=32768-65535/udp
+  Another host: ext_port=32768-65535/udp
+  With TCP: ext_port=32768-65535/udp
+  And the answer is with TCP: ext_port=40000/tcp
+  The answer goes to a low port: ext_port=32767/udp
+  The answer goes to the lowest high port: nothing new
+  It goes to 51820: nothing new
+  With an IPv6 address that has a random end: nothing new
+  It is from a high port: ext_port=32768-65535/udp
+  A day later: nothing new
+  Two days later: ext_port=32768-65535/udp
+  Two days later, asked again in between: nothing new
+  Asked on 4 ports with room for 3. From 5000: nothing new
+  Asked on 4 ports with room for 3. From 5001: ext_port=32768-65535/udp
+  Asked on 4 ports with room for 3. From 5002: nothing new
 High ports with TCP:
   id.resp_p: 32767, local_resp: False: a contact of 10.1.0.1 using ext_port=32767/tcp
   id.resp_p: 32768, local_resp: False: a contact of 10.1.0.1 using ext_port=32768/tcp
@@ -64,6 +85,8 @@ netbase-learn: damaged.log has lines that cannot be read: ValueError('no address
   {'id.resp_p': 65536}: [] [] [] [] [] []
   {'id.resp_p': -443}: [] [] [] [] [] []
   {'id.resp_p': '4 43'}: [] [] [] [] [] []
+  {'id.orig_p': 65536}: [] [] [] [] [] []
+  {'id.orig_p': 'x'}: [] [] [] [] [] []
 netbase-learn: damaged.json has lines that cannot be read: KeyError('X')
 netbase-learn: damaged.log has lines that cannot be read: KeyError('X')
   {'local_resp': 'X'}: [] [] [] [] [] []

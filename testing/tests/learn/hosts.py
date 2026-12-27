@@ -177,7 +177,7 @@ print("Several new ports of a host on one day are several Notices, and all of th
 run.notices.output.path = "notice.log"
 for minutes in 0, 10, 40, 130, 460, 2000:
     at = 1700000400 + 20 * DAY + 60 * minutes
-    run.connect(at, at, "10.1.3.1", ("8.8.1.1", str(8000 + minutes), "tcp"), "C1", "-", True, False, True)
+    run.connect(at, at, "10.1.3.1", "50000", ("8.8.1.1", str(8000 + minutes), "tcp"), "C1", "-", True, False, True)
 print("  Notices: %d, scores:" % len(open("notice.log").readlines()), *("%.2f" % x for scores in run.limits.scores["ext_port"].values() for x in scores.values()))
 run.habits["conn"].max_hosts = 100
 
@@ -187,7 +187,7 @@ def use(day, hosts, port):
     before = len(open("notice.log").readlines())
     for i in hosts:
         at = 1700000400 + day * DAY + 600 * i
-        run.connect(at, at, "10.1.4.%d" % i, ("8.8.1.1", port % i if "%" in port else port, "tcp"), "C1", "-", True, False, True)
+        run.connect(at, at, "10.1.4.%d" % i, "50000", ("8.8.1.1", port % i if "%" in port else port, "tcp"), "C1", "-", True, False, True)
     run.tell("conn", learn.math.inf)
     for line in open("notice.log").readlines()[before:]:
         print("  " + learn.json.loads(line)["msg"])
