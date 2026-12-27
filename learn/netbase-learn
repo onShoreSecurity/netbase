@@ -15,6 +15,7 @@ import collections
 import functools
 import glob
 import gzip
+import hashlib
 import heapq
 import ipaddress
 import json
@@ -26,7 +27,6 @@ import signal
 import socket
 import sqlite3
 import sys
-import threading
 import time
 import zlib
 from array import array
@@ -775,6 +775,9 @@ class Seen:
     MANY = 4  # hosts
 
     def __init__(self):
+        # The places of the servers depend on it. Who knew it could choose a server with the place of one that
+        # many hosts contact.
+        self.key = os.urandom(16)
         # Today and yesterday: whether a host contacted a server, and how many hosts did.
         self.pairs = [bytearray(self.SIZE), bytearray(self.SIZE)]
         self.hosts = [bytearray(self.SIZE), bytearray(self.SIZE)]
@@ -793,12 +796,13 @@ class Seen:
             self.pairs = [bytearray(self.SIZE), self.pairs[0]]
             self.hosts = [bytearray(self.SIZE), self.hosts[0]]
             self.n, self.began = 0, now
-        pair = self.place(source, *server)
+        # This is no secret, because nobody has anything from two pairs with the same place.
+        pair = zlib.crc32(" ".join((source, *server)).encode()) % self.SIZE
         if self.pairs[0][pair]:
             return True
         self.pairs[0][pair] = 1
         self.n += 1
-        i = self.place(*server)
+        i = self.place(server)
         self.hosts[0][i] = min(self.hosts[0][i] + 1, 255)
         if self.hosts[0][i] >= self.MANY:
             self.popular[i] = DAYS
@@ -806,16 +810,17 @@ class Seen:
 
     def sources(self, server):
         """How many hosts contacted the server."""
-        i = self.place(*server)
+        i = self.place(server)
         return max(self.hosts[0][i], self.hosts[1][i])
 
     def is_popular(self, server):
         """Whether many hosts contacted the server on the same day in the last weeks."""
-        return self.popular[self.place(*server)] > 0
+        return self.popular[self.place(server)] > 0
 
-    def place(self, *what):
-        # hash() is different in every process, and this is kept for the next one.
-        return zlib.crc32(" ".join(what).encode()) % self.SIZE
+    def place(self, server):
+        # With a CRC, the key would not help: texts of the same length and CRC have it behind any key.
+        place = hashlib.sha256(self.key + " ".join(server).encode()).digest()
+        return int.from_bytes(place[:4], "big") % self.SIZE
 
 
 class Contacts:
@@ -1344,7 +1349,7 @@ class State:
         notices.written = {int(day): collections.Counter(n) for day, n in json.loads(about["notices"]).items()}
         notices.more.update(dict.fromkeys(json.loads(about["more"]), True))
         seen = beacons.seen
-        seen.n, seen.began, seen.day = about["pairs"], about["pairs_began"], about["pairs_day"]
+        seen.n, seen.began, seen.day, seen.key = about["pairs"], about["pairs_began"], about["pairs_day"], about["key"]
         tables = {name: bytearray(zlib.decompress(data)) for name, data in self.rows("seen")}
         seen.pairs = [tables["pairs"], tables["pairs before"]]
         seen.hosts = [tables["hosts"], tables["hosts before"]]
@@ -1381,6 +1386,7 @@ class State:
                 "pairs": seen.n,
                 "pairs_began": seen.began,
                 "pairs_day": seen.day,
+                "key": seen.key,
                 "notices": json.dumps(notices.written),
                 "more": json.dumps(list(notices.more)),
                 "summed_up": notices.summed_up,

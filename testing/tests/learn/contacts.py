@@ -138,6 +138,14 @@ for day in 6, 8, 39, 40:
     seen.before("10.1.0.1", OTHER, day * DAY + 1)
     print("Day %d: of %d hosts, popular: %s" % (day, seen.sources(WEB), seen.is_popular(WEB)))
 
+# Whatever is in front of both, these have the same CRC-32.
+same = [("198.51.100.100", "10100", "tcp"), ("198.51.178.181", "10074", "tcp")]
+places = set()
+for i in range(100):
+    seen.key = bytes([i] * 16)
+    places.add(tuple(map(seen.place, same)))
+print("Servers with the same place, for 100 keys: %d. Different places: %d" % (sum(a == b for a, b in places), len(places)))
+print("Different keys:", len({learn.Seen().key for _ in range(3)}))
 seen = learn.Seen()
 for i in range(300):
     seen.before("10.1.%d.%d" % divmod(i, 256), WEB, 0)

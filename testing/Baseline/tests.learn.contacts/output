@@ -74,6 +74,8 @@ Day 6: of 5 hosts, popular: True
 Day 8: of 0 hosts, popular: True
 Day 39: of 0 hosts, popular: True
 Day 40: of 0 hosts, popular: False
+Servers with the same place, for 100 keys: 0. Different places: 100
+Different keys: 3
 Of 300 hosts: 255
 After a scan of 100 servers: 96 and 0 pairs
 After a scan of 300 servers: 90 and 101 pairs
