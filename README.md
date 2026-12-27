@@ -160,9 +160,9 @@ WantedBy=multi-user.target
   of each log wait in memory. If there are more, the program warns, and the first ones are lost.
 * `--state` is what the program knows. It is saved every hour and when the program stops, and the
   next start goes on from there. After a crash, nothing is missing either, but what was written last can
-  be there twice. A Notice about new things can come again with more of them in it. Without `--state`,
-  learning starts over each time. If Zeek has started a new log since then, the program finds the old
-  one by itself, but only in the same directory and if it is not compressed yet.
+  be there twice. A Notice can come again with more new things in it, or with other hosts. Without
+  `--state`, learning starts over each time. If Zeek has started a new log since then, the program finds
+  the old one by itself, but only in the same directory and if it is not compressed yet.
 * An update can change what the state consists of. The program then renames the old file, to
   `state.db.v2` for example, warns about that, and starts over: there are no Notices for 14 days, and
   the rows from Zeek's current logs are written a second time. It does not take that long for ports
@@ -229,10 +229,12 @@ WantedBy=multi-user.target
   minutes takes a second and 270 MB of memory (avg 54 kB per host). With 20,000 hosts, it is 5 to 6 s
   and 730 MB (avg 37 kB). A million connections take 5 s in Zeek's own format and 9 s as JSON. If
   thousands of hosts contact the same servers again and again, that is 12 and 19 s. Every server that a
-  host contacts again and again takes 0.5 to 3.5 kB more, depending on how often that is. There is room
-  for 500,000 of these, so all of them take no more than 1.7 GB. Every port, ASN, country or software
+  host contacts again and again takes 0.8 to 3.8 kB more, depending on how often that is. There is room
+  for 500,000 of these, so all of them take no more than 1.9 GB. Every port, ASN, country or software
   that a host used in the last 35 days takes 130 bytes. In the file with the state, a host has 8 kB, and
   each of these servers 0.1 to 4 kB. That takes twice the room on the disk, because of SQLite's journal.
+  Packets from false internal addresses can make all this more. With 300,000 addresses in an interval, it
+  takes 900 MB and 9 s, and a beacon that somebody makes up takes 1.5 kB until there is a Notice about it.
 
 ## What it cannot see
 
