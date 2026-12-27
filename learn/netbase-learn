@@ -938,7 +938,7 @@ class Beacons:
         return False
 
     def look(self, learning, suppressed=lambda source, server: False):
-        """Goes through the contacts since the last look. Returns what there is to report."""
+        """Goes through the contacts since the last look."""
         self.looked = self.now
         is_full = len(self.series) >= self.max_series // 2
         for key, contacts in list(self.series.items()):
@@ -972,18 +972,28 @@ class Beacons:
             for key in [key for key, at in past.items() if self.now - at >= days * 86400]:
                 del past[key]
         self.servers = +self.servers
-        news = []
+
+    def due(self, suppressed=lambda source, server: False):
+        """The hosts for which there is something to report, and what."""
         # A host that is full of them, such as one in a peer-to-peer network, is reported once a day.
         for source in [source for source in self.news if source not in self.told]:
-            # By now, another host may stand for all that contact one of these servers.
-            found = [x for x in self.news.pop(source) if not self.is_common(x[0])]
+            # By now, another host may stand for all that contact one of these servers, or it is suppressed.
+            found = [x for x in self.news[source] if not self.is_common(x[0]) and not suppressed(source, x[0])]
             if found:
-                found.sort(key=lambda x: (not x[2], x[3]))
-                popular = [server for server, *_ in found[:SHOWN] if self.seen.is_popular(server)]
-                self.known.update(dict.fromkeys(map(self.anybody, popular), self.now))
-                self.told[source] = self.now
-                news.append((source, found))
-        return news
+                yield source, sorted(found, key=lambda x: (not x[2], x[3]))
+            else:
+                del self.news[source]
+
+    def reported(self, source, found, rest=()):
+        """There is a Notice about the host now, which has this. The rest is due a day later."""
+        self.told[source] = self.now
+        if rest:
+            self.news[source] = rest
+        else:
+            del self.news[source]
+        # Other hosts are still reported if they contact a server that no Notice has.
+        popular = [server for server, *_ in found if self.seen.is_popular(server)]
+        self.known.update(dict.fromkeys(map(self.anybody, popular), self.now))
 
     def find(self, contacts):
         """The usual gap between the contacts, how much the gaps differ from it, and for how long this
@@ -1394,7 +1404,7 @@ class State:
         beacons.began, beacons.days = about["began"], about["beacon_days"]
         notices.summed_up = about["summed_up"]
         notices.written = {int(day): collections.Counter(n) for day, n in json.loads(about["notices"]).items()}
-        notices.more.update(dict.fromkeys(json.loads(about["more"]), True))
+        notices.more.update(json.loads(about["more"]))
         seen = beacons.seen
         seen.n, seen.began, seen.day, seen.key = about["pairs"], about["pairs_began"], about["pairs_day"], about["key"]
         tables = {name: bytearray(zlib.decompress(data)) for name, data in self.rows("seen")}
@@ -1435,7 +1445,7 @@ class State:
                 "pairs_day": seen.day,
                 "key": seen.key,
                 "notices": json.dumps(notices.written),
-                "more": json.dumps(list(notices.more)),
+                "more": json.dumps(notices.more),
                 "summed_up": notices.summed_up,
             }.items(),
             "logs": (
@@ -1657,11 +1667,11 @@ class Suppressions:
         for line in lines:
             if line and not line.startswith("#"):
                 try:
-                    hosts, entries = re.fullmatch(r"(?:([^|=]+)\|)?(.+)", line).groups()
-                    hosts = ipaddress.ip_network(hosts, strict=False) if hosts else None
-                    # A Notice can be about several things.
-                    for entry in re.split(r", (?=\w+=)", entries):
-                        name, text = entry.split("=", 1)
+                    hosts = None
+                    # A Notice can be about several things, or several hosts.
+                    for entry in re.split(r", (?=(?:[^|=,]+\|)?\w+=)", line):
+                        first, name, text = re.fullmatch(r"(?:([^|=]+)\|)?([^=]+)=(.+)", entry).groups()
+                        hosts = ipaddress.ip_network(first, strict=False) if first else hosts
                         self.entries.setdefault(name, []).append((hosts, *self.parse(name, text)))
                 except BAD_LINE:
                     warn("%s has entries that mean nothing, such as %s" % (self.path, line[:100]), (self.path, line))
@@ -1678,7 +1688,7 @@ class Notices:
         self.suppressed = Suppressions(suppressions).cover
         self.per_day = per_day
         self.written = {}  # each day: kind of Notice, or what was new: how many
-        self.more = {}  # hosts for which there was no Notice yet
+        self.more = {}  # hosts for which there was no Notice yet: what was unusual
         self.summed_up = 0  # when they were last summed up
 
     def today(self, at):
@@ -1712,13 +1722,22 @@ class Notices:
         start, length = interval
         for i, (address, found) in enumerate(hosts.items()):
             if i >= self.per_day or not self.is_wanted(start, "Unusual_Activity"):
-                self.more[address] = True
+                others = self.more.setdefault(address, [])
+                others += [j.field for j in found if j.field not in others]
                 continue
             message = "%s, in %g minutes: %s" % (address, length / 60, "; ".join(map(str, found)))
             self.write(start, "Unusual_Activity", address, message, ["unusual=" + j.field for j in found], again=True)
         if self.more and not -86400 < start - self.summed_up < 3600:
-            self.sum_up(start, "Unusual_Activity", "did something unusual", list(self.more))
-            self.more, self.summed_up = {}, start
+            self.others(start)
+
+    def others(self, at):
+        """One Notice about all hosts that did something unusual, but have none."""
+        what = "did something unusual."
+        if len(self.more) > SHOWN:
+            what += " Only the first %d are listed." % SHOWN
+        sub = ["%s|%s" % (host, ", ".join("unusual=" + field for field in fields)) for host, fields in self.more.items()]
+        self.sum_up(at, "Unusual_Activity", what, list(self.more), sub)
+        self.more, self.summed_up = {}, at
 
     def first(self, news, habits, is_last):
         """One Notice for all ports, for example, that are new to a host."""
@@ -1745,20 +1764,41 @@ class Notices:
         more = {"dst": server[0], "p": int(server[1]), "proto": server[2], "uid": uid} if server else {}
         self.write(news.at, note, news.source, message, ["%s=%s" % (news.kind, x[0]) for x in news.found], **more)
 
-    def beacons(self, at, news, seen):
-        """One Notice for all servers that a host has begun to contact regularly."""
-        more = []
-        for source, found in news:
+    def beacons(self, beacons):
+        """One Notice for all servers that a host has begun to contact regularly. If there were too many of
+        these on a day, one an hour for several hosts. Returns how many hosts have to wait for the next one."""
+        at, seen, more, waiting = beacons.now, beacons.seen, {}, 0
+        for source, found in beacons.due(self.suppressed_beacon):
             if self.is_wanted(at, "Beacon"):
                 self.beacon(at, source, found, seen)
+                beacons.reported(source, found[:SHOWN])
+            elif len(more) < SHOWN:
+                more[source] = found
+                beacons.reported(source, found[:1], found[1:])
             else:
-                more.append(source)
+                waiting += 1
         if more:
-            self.sum_up(at, "Beacon", "began to contact external servers regularly", more)
+            servers = {x[0] for found in more.values() for x in found}
+            listed = {found[0][0] for found in more.values()}
+            what = "began to contact %d external %s regularly." % (len(servers), "server" if len(servers) == 1 else "servers")
+            if servers > listed:
+                what += " Servers that are not in this list follow a day later."
+            if any(map(seen.is_popular, listed)):
+                what += " There will be no more Notices about servers in this list that many hosts contact."
+            if waiting:
+                what += " %d other %s in the next hours." % (waiting, "host follows" if waiting == 1 else "hosts follow")
+            sub = ["%s|beacon=%s:%s/%s" % (source, *found[0][0]) for source, found in more.items()]
+            self.sum_up(at, "Beacon", what, list(more), sub)
+        return waiting
 
-    def sum_up(self, at, note, what, hosts):
+    def suppressed_beacon(self, source, server):
+        """Whether that is in the suppressions."""
+        return self.suppressed(source, "beacon=%s:%s/%s" % server, server[0])
+
+    def sum_up(self, at, note, what, hosts, sub):
+        """One Notice about several hosts."""
         message = "%d more %s %s" % (len(hosts), "host" if len(hosts) == 1 else "hosts", what)
-        self.write(at, note, hosts[0], message, hosts, again=True)
+        self.write(at, note, hosts[0], message, sub, again=True)
 
     def beacon(self, at, source, found, seen):
         server, uid, gap, spread, lasted = found[0]
@@ -1892,13 +1932,9 @@ class Run:
                     self.notices.first(news, habits, today[what] == Notices.SAME)
 
     def look(self):
-        """For beacons, once an hour."""
-        beacons = self.beacons
-        news = beacons.look(
-            beacons.days <= self.args.learn_days,
-            lambda source, server: self.notices.suppressed(source, "beacon=%s:%s/%s" % server, server[0]),
-        )
-        self.notices.beacons(beacons.now, news, beacons.seen)
+        """For beacons, once an hour. Returns how many hosts have to wait for the next time."""
+        self.beacons.look(self.beacons.days <= self.args.learn_days, self.notices.suppressed_beacon)
+        return self.notices.beacons(self.beacons)
 
     def read(self, now):
         """What is new in the logs."""
@@ -1938,7 +1974,10 @@ class Run:
             if self.args.state == ":memory:":
                 # There is no next time.
                 self.learn(self.merger.take(math.inf))
-                self.look()
+                if self.notices.more:
+                    self.notices.others(self.volumes.until)
+                while self.look():
+                    pass
                 for log in self.habits:
                     self.tell(log, math.inf)
                 days = max(x.days for x in (self.volumes, *self.habits.values()))

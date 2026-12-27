@@ -212,8 +212,9 @@ WantedBy=multi-user.target
   7 days of learning, there are fewer for longer, because the first days set the limits for the next five
   weeks, and almost everything is new then.
 * **Days with many of them:** when many hosts do something unusual on the same day, such as with an
-  update, there are more, but no more than 50 about volumes and 50 about each kind of new things. After
-  the 50th about volumes, there is one every hour that lists the other hosts. When many hosts begin to
+  update, there are more, but no more than 50 about volumes and 50 about each kind of new things. No
+  more than 10 of those about volumes are from the same interval. All other hosts share one Notice an
+  hour. It says how many there are, and lists 50 of them with what was unusual. When many hosts begin to
   use the same thing, the first five are reported, and the fifth Notice says that there will be no more
   about that today.
 * **Beacons** are reported after three hours and at least 12 contacts, even if each gap is up to
@@ -221,7 +222,9 @@ WantedBy=multi-user.target
   hours are reported as well. DNS and NTP are not, and neither is what was already regular while the
   program learned. If four or more hosts contact a server on the same day, one Notice stands for all
   of them, and says so. Beacons come on top of the 10 a day. A host gets one Notice a day for all of
-  its beacons, and there are no more than 50 in all before the rest is listed, too.
+  its beacons. After the 50th of a day, there is one every hour that lists up to 50 more hosts, each
+  with one of its servers. If there are even more hosts, they follow an hour later, and the other servers
+  of a host follow a day later.
 * **Cost:** little. With 5,000 active hosts in the logs of four Zeek processes, an interval of five
   minutes takes a second and 270 MB of memory (avg 54 kB per host). With 20,000 hosts, it is 5 to 6 s
   and 730 MB (avg 37 kB). A million connections take 6 to 12 s in Zeek's own format and 11 to 18 s as
@@ -302,10 +305,11 @@ beacon=192.0.2.9:8443/tcp
 
 The names before the `=` are `ext_port`, `int_port`, `ext_asn`, `ext_country` and `software` for what is
 new, `beacon` and `unusual`. If a Notice is about several things, `sub` has all of them, separated by a
-comma and a space, and an entry can have that, too. Ports that count as one can only be suppressed
-together, such as `32768-65535/udp`. In the names of software, `?` stands for commas and for what cannot
-be printed. The program warns about entries that mean nothing. It goes on learning what is suppressed,
-so that is known by the time an entry is taken out again.
+comma and a space, and an entry can have that, too. The same goes for several hosts, as in
+`10.1.2.3|beacon=192.0.2.9:443/tcp, 10.1.2.4|beacon=192.0.2.10:443/tcp`. Ports that count as one can only
+be suppressed together, such as `32768-65535/udp`. In the names of software, `?` stands for commas and
+for what cannot be printed. The program warns about entries that mean nothing. It goes on learning what
+is suppressed, so that is known by the time an entry is taken out again.
 
 ## How well it does on your network
 

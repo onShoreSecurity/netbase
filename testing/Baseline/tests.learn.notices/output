@@ -20,16 +20,16 @@ Up to 2 Notices are wanted a day:
   0.00 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   1.00 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   1.00 h: 10.1.0.2, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
-  1.00 h: 3 more hosts did something unusual [10.1.0.3, 10.1.0.4, 10.1.0.5]
+  1.00 h: 3 more hosts did something unusual. [10.1.0.3|unusual=long_conns, unusual=int_host_cnt, 10.1.0.4|unusual=long_conns, unusual=int_host_cnt, 10.1.0.5|unusual=long_conns, unusual=int_host_cnt]
   1.08 h: 10.1.0.2, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   1.08 h: 10.1.0.3, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   2.00 h: 10.1.0.6, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
-  2.00 h: 1 more host did something unusual [10.1.0.4]
+  2.00 h: 1 more host did something unusual. [10.1.0.4|unusual=long_conns, unusual=int_host_cnt]
   3.00 h: 10.1.0.7, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   4.00 h: 10.1.0.7, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   5.00 h: 10.1.0.7, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   6.00 h: 10.1.0.7, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
-  7.00 h: 1 more host did something unusual [10.1.0.7]
+  7.00 h: 1 more host did something unusual. [10.1.0.7|unusual=long_conns, unusual=int_host_cnt]
   24.00 h: 10.1.0.7, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   0.00 h: 10.1.0.1 contacts 8.8.1.1 port 445/tcp every 60 s, for 3.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. This host does the same with 2 more. [beacon=8.8.1.1:445/tcp, beacon=8.8.1.1:444/tcp, beacon=8.8.1.1:443/tcp]
   0.00 h: 10.1.0.2 contacts 8.8.1.1 port 444/tcp every 12 minutes, for 5.0 hours so far. Half of the gaps are within 25 % of that. 1 other host contacts it. This host does the same with 1 more. [beacon=8.8.1.1:444/tcp, beacon=8.8.1.1:443/tcp]
@@ -41,15 +41,15 @@ Up to 2 Notices are wanted a day:
   0.00 h: 10.1.0.6 contacts 8.8.1.1 port 443/tcp all the time, for 4.0 hours so far without a pause of more than 2 minutes. 2 other hosts contact it. [beacon=8.8.1.1:443/tcp]
   0.00 h: 10.1.0.7 contacts 8.8.1.1 port 443/tcp all the time, for 4.0 hours so far without a pause of more than 2 minutes. 2 other hosts contact it. [beacon=8.8.1.1:443/tcp]
   0.00 h: 10.1.0.8 contacts 8.8.1.1 port 443/tcp all the time, for 4.0 hours so far without a pause of more than 2 minutes. 2 other hosts contact it. [beacon=8.8.1.1:443/tcp]
-  0.00 h: 81 more hosts began to contact external servers regularly [10.1.0.9, 10.1.0.10, 10.1.0.11, 10.1.0.12, 10.1.0.13, 10.1.0.14, 10.1.0.15, 10.1.0.16, 10.1.0.17, 10.1.0.18, 10.1.0.19, 10.1.0.20, 10.1.0.21, 10.1.0.22, 10.1.0.23, 10.1.0.24, 10.1.0.25, 10.1.0.26, 10.1.0.27, 10.1.0.28, 10.1.0.29, 10.1.0.30, 10.1.0.31, 10.1.0.32, 10.1.0.33, 10.1.0.34, 10.1.0.35, 10.1.0.36, 10.1.0.37, 10.1.0.38, 10.1.0.39, 10.1.0.40, 10.1.0.41, 10.1.0.42, 10.1.0.43, 10.1.0.44, 10.1.0.45, 10.1.0.46, 10.1.0.47, 10.1.0.48, 10.1.0.49, 10.1.0.50, 10.1.0.51, 10.1.0.52, 10.1.0.53, 10.1.0.54, 10.1.0.55, 10.1.0.56, 10.1.0.57, 10.1.0.58]
+  0.00 h: 50 more hosts began to contact 1 external server regularly. 31 other hosts follow in the next hours. [10.1.0.9|beacon=8.8.1.1:443/tcp, 10.1.0.10|beacon=8.8.1.1:443/tcp, 10.1.0.11|beacon=8.8.1.1:443/tcp, 10.1.0.12|beacon=8.8.1.1:443/tcp, 10.1.0.13|beacon=8.8.1.1:443/tcp, 10.1.0.14|beacon=8.8.1.1:443/tcp, 10.1.0.15|beacon=8.8.1.1:443/tcp, 10.1.0.16|beacon=8.8.1.1:443/tcp, 10.1.0.17|beacon=8.8.1.1:443/tcp, 10.1.0.18|beacon=8.8.1.1:443/tcp, 10.1.0.19|beacon=8.8.1.1:443/tcp, 10.1.0.20|beacon=8.8.1.1:443/tcp, 10.1.0.21|beacon=8.8.1.1:443/tcp, 10.1.0.22|beacon=8.8.1.1:443/tcp, 10.1.0.23|beacon=8.8.1.1:443/tcp, 10.1.0.24|beacon=8.8.1.1:443/tcp, 10.1.0.25|beacon=8.8.1.1:443/tcp, 10.1.0.26|beacon=8.8.1.1:443/tcp, 10.1.0.27|beacon=8.8.1.1:443/tcp, 10.1.0.28|beacon=8.8.1.1:443/tcp, 10.1.0.29|beacon=8.8.1.1:443/tcp, 10.1.0.30|beacon=8.8.1.1:443/tcp, 10.1.0.31|beacon=8.8.1.1:443/tcp, 10.1.0.32|beacon=8.8.1.1:443/tcp, 10.1.0.33|beacon=8.8.1.1:443/tcp, 10.1.0.34|beacon=8.8.1.1:443/tcp, 10.1.0.35|beacon=8.8.1.1:443/tcp, 10.1.0.36|beacon=8.8.1.1:443/tcp, 10.1.0.37|beacon=8.8.1.1:443/tcp, 10.1.0.38|beacon=8.8.1.1:443/tcp, 10.1.0.39|beacon=8.8.1.1:443/tcp, 10.1.0.40|beacon=8.8.1.1:443/tcp, 10.1.0.41|beacon=8.8.1.1:443/tcp, 10.1.0.42|beacon=8.8.1.1:443/tcp, 10.1.0.43|beacon=8.8.1.1:443/tcp, 10.1.0.44|beacon=8.8.1.1:443/tcp, 10.1.0.45|beacon=8.8.1.1:443/tcp, 10.1.0.46|beacon=8.8.1.1:443/tcp, 10.1.0.47|beacon=8.8.1.1:443/tcp, 10.1.0.48|beacon=8.8.1.1:443/tcp, 10.1.0.49|beacon=8.8.1.1:443/tcp, 10.1.0.50|beacon=8.8.1.1:443/tcp, 10.1.0.51|beacon=8.8.1.1:443/tcp, 10.1.0.52|beacon=8.8.1.1:443/tcp, 10.1.0.53|beacon=8.8.1.1:443/tcp, 10.1.0.54|beacon=8.8.1.1:443/tcp, 10.1.0.55|beacon=8.8.1.1:443/tcp, 10.1.0.56|beacon=8.8.1.1:443/tcp, 10.1.0.57|beacon=8.8.1.1:443/tcp, 10.1.0.58|beacon=8.8.1.1:443/tcp]
   24.00 h: 10.1.0.1 contacts 8.8.1.1 port 443/tcp all the time, for 4.0 hours so far without a pause of more than 2 minutes. No other hosts contact it. [beacon=8.8.1.1:443/tcp]
 {"ts": 1728086400, "note": "Netbase::Beacon", "msg": "10.1.0.1 contacts 8.8.1.1 port 443/tcp all the time, for 4.0 hours so far without a pause of more than 2 minutes. No other hosts contact it.", "sub": "beacon=8.8.1.1:443/tcp", "src": "10.1.0.1", "dst": "8.8.1.1", "p": 443, "proto": "tcp", "uid": "C1", "peer_descr": "netbase-learn", "actions": ["Notice::ACTION_LOG"], "suppress_for": 0.0}
 In the suppressions: True False
 Killed, and so all of that is there again. Only what was not there before is written:
   0.08 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   0.00 h: 10.1.0.2 contacts 8.8.1.1 port 443/tcp all the time, for 4.0 hours so far without a pause of more than 2 minutes. 1 other host contacts it. [beacon=8.8.1.1:443/tcp]
-  0.00 h: 88 more hosts began to contact external servers regularly [10.1.0.3, 10.1.0.4, 10.1.0.5, 10.1.0.6, 10.1.0.7, 10.1.0.8, 10.1.0.9, 10.1.0.10, 10.1.0.11, 10.1.0.12, 10.1.0.13, 10.1.0.14, 10.1.0.15, 10.1.0.16, 10.1.0.17, 10.1.0.18, 10.1.0.19, 10.1.0.20, 10.1.0.21, 10.1.0.22, 10.1.0.23, 10.1.0.24, 10.1.0.25, 10.1.0.26, 10.1.0.27, 10.1.0.28, 10.1.0.29, 10.1.0.30, 10.1.0.31, 10.1.0.32, 10.1.0.33, 10.1.0.34, 10.1.0.35, 10.1.0.36, 10.1.0.37, 10.1.0.38, 10.1.0.39, 10.1.0.40, 10.1.0.41, 10.1.0.42, 10.1.0.43, 10.1.0.44, 10.1.0.45, 10.1.0.46, 10.1.0.47, 10.1.0.48, 10.1.0.49, 10.1.0.50, 10.1.0.51, 10.1.0.52]
-  1.00 h: 81 more hosts began to contact external servers regularly [10.1.0.9, 10.1.0.10, 10.1.0.11, 10.1.0.12, 10.1.0.13, 10.1.0.14, 10.1.0.15, 10.1.0.16, 10.1.0.17, 10.1.0.18, 10.1.0.19, 10.1.0.20, 10.1.0.21, 10.1.0.22, 10.1.0.23, 10.1.0.24, 10.1.0.25, 10.1.0.26, 10.1.0.27, 10.1.0.28, 10.1.0.29, 10.1.0.30, 10.1.0.31, 10.1.0.32, 10.1.0.33, 10.1.0.34, 10.1.0.35, 10.1.0.36, 10.1.0.37, 10.1.0.38, 10.1.0.39, 10.1.0.40, 10.1.0.41, 10.1.0.42, 10.1.0.43, 10.1.0.44, 10.1.0.45, 10.1.0.46, 10.1.0.47, 10.1.0.48, 10.1.0.49, 10.1.0.50, 10.1.0.51, 10.1.0.52, 10.1.0.53, 10.1.0.54, 10.1.0.55, 10.1.0.56, 10.1.0.57, 10.1.0.58]
+  0.00 h: 50 more hosts began to contact 1 external server regularly. 38 other hosts follow in the next hours. [10.1.0.3|beacon=8.8.1.1:443/tcp, 10.1.0.4|beacon=8.8.1.1:443/tcp, 10.1.0.5|beacon=8.8.1.1:443/tcp, 10.1.0.6|beacon=8.8.1.1:443/tcp, 10.1.0.7|beacon=8.8.1.1:443/tcp, 10.1.0.8|beacon=8.8.1.1:443/tcp, 10.1.0.9|beacon=8.8.1.1:443/tcp, 10.1.0.10|beacon=8.8.1.1:443/tcp, 10.1.0.11|beacon=8.8.1.1:443/tcp, 10.1.0.12|beacon=8.8.1.1:443/tcp, 10.1.0.13|beacon=8.8.1.1:443/tcp, 10.1.0.14|beacon=8.8.1.1:443/tcp, 10.1.0.15|beacon=8.8.1.1:443/tcp, 10.1.0.16|beacon=8.8.1.1:443/tcp, 10.1.0.17|beacon=8.8.1.1:443/tcp, 10.1.0.18|beacon=8.8.1.1:443/tcp, 10.1.0.19|beacon=8.8.1.1:443/tcp, 10.1.0.20|beacon=8.8.1.1:443/tcp, 10.1.0.21|beacon=8.8.1.1:443/tcp, 10.1.0.22|beacon=8.8.1.1:443/tcp, 10.1.0.23|beacon=8.8.1.1:443/tcp, 10.1.0.24|beacon=8.8.1.1:443/tcp, 10.1.0.25|beacon=8.8.1.1:443/tcp, 10.1.0.26|beacon=8.8.1.1:443/tcp, 10.1.0.27|beacon=8.8.1.1:443/tcp, 10.1.0.28|beacon=8.8.1.1:443/tcp, 10.1.0.29|beacon=8.8.1.1:443/tcp, 10.1.0.30|beacon=8.8.1.1:443/tcp, 10.1.0.31|beacon=8.8.1.1:443/tcp, 10.1.0.32|beacon=8.8.1.1:443/tcp, 10.1.0.33|beacon=8.8.1.1:443/tcp, 10.1.0.34|beacon=8.8.1.1:443/tcp, 10.1.0.35|beacon=8.8.1.1:443/tcp, 10.1.0.36|beacon=8.8.1.1:443/tcp, 10.1.0.37|beacon=8.8.1.1:443/tcp, 10.1.0.38|beacon=8.8.1.1:443/tcp, 10.1.0.39|beacon=8.8.1.1:443/tcp, 10.1.0.40|beacon=8.8.1.1:443/tcp, 10.1.0.41|beacon=8.8.1.1:443/tcp, 10.1.0.42|beacon=8.8.1.1:443/tcp, 10.1.0.43|beacon=8.8.1.1:443/tcp, 10.1.0.44|beacon=8.8.1.1:443/tcp, 10.1.0.45|beacon=8.8.1.1:443/tcp, 10.1.0.46|beacon=8.8.1.1:443/tcp, 10.1.0.47|beacon=8.8.1.1:443/tcp, 10.1.0.48|beacon=8.8.1.1:443/tcp, 10.1.0.49|beacon=8.8.1.1:443/tcp, 10.1.0.50|beacon=8.8.1.1:443/tcp, 10.1.0.51|beacon=8.8.1.1:443/tcp, 10.1.0.52|beacon=8.8.1.1:443/tcp]
+  1.00 h: 50 more hosts began to contact 1 external server regularly. 31 other hosts follow in the next hours. [10.1.0.9|beacon=8.8.1.1:443/tcp, 10.1.0.10|beacon=8.8.1.1:443/tcp, 10.1.0.11|beacon=8.8.1.1:443/tcp, 10.1.0.12|beacon=8.8.1.1:443/tcp, 10.1.0.13|beacon=8.8.1.1:443/tcp, 10.1.0.14|beacon=8.8.1.1:443/tcp, 10.1.0.15|beacon=8.8.1.1:443/tcp, 10.1.0.16|beacon=8.8.1.1:443/tcp, 10.1.0.17|beacon=8.8.1.1:443/tcp, 10.1.0.18|beacon=8.8.1.1:443/tcp, 10.1.0.19|beacon=8.8.1.1:443/tcp, 10.1.0.20|beacon=8.8.1.1:443/tcp, 10.1.0.21|beacon=8.8.1.1:443/tcp, 10.1.0.22|beacon=8.8.1.1:443/tcp, 10.1.0.23|beacon=8.8.1.1:443/tcp, 10.1.0.24|beacon=8.8.1.1:443/tcp, 10.1.0.25|beacon=8.8.1.1:443/tcp, 10.1.0.26|beacon=8.8.1.1:443/tcp, 10.1.0.27|beacon=8.8.1.1:443/tcp, 10.1.0.28|beacon=8.8.1.1:443/tcp, 10.1.0.29|beacon=8.8.1.1:443/tcp, 10.1.0.30|beacon=8.8.1.1:443/tcp, 10.1.0.31|beacon=8.8.1.1:443/tcp, 10.1.0.32|beacon=8.8.1.1:443/tcp, 10.1.0.33|beacon=8.8.1.1:443/tcp, 10.1.0.34|beacon=8.8.1.1:443/tcp, 10.1.0.35|beacon=8.8.1.1:443/tcp, 10.1.0.36|beacon=8.8.1.1:443/tcp, 10.1.0.37|beacon=8.8.1.1:443/tcp, 10.1.0.38|beacon=8.8.1.1:443/tcp, 10.1.0.39|beacon=8.8.1.1:443/tcp, 10.1.0.40|beacon=8.8.1.1:443/tcp, 10.1.0.41|beacon=8.8.1.1:443/tcp, 10.1.0.42|beacon=8.8.1.1:443/tcp, 10.1.0.43|beacon=8.8.1.1:443/tcp, 10.1.0.44|beacon=8.8.1.1:443/tcp, 10.1.0.45|beacon=8.8.1.1:443/tcp, 10.1.0.46|beacon=8.8.1.1:443/tcp, 10.1.0.47|beacon=8.8.1.1:443/tcp, 10.1.0.48|beacon=8.8.1.1:443/tcp, 10.1.0.49|beacon=8.8.1.1:443/tcp, 10.1.0.50|beacon=8.8.1.1:443/tcp, 10.1.0.51|beacon=8.8.1.1:443/tcp, 10.1.0.52|beacon=8.8.1.1:443/tcp, 10.1.0.53|beacon=8.8.1.1:443/tcp, 10.1.0.54|beacon=8.8.1.1:443/tcp, 10.1.0.55|beacon=8.8.1.1:443/tcp, 10.1.0.56|beacon=8.8.1.1:443/tcp, 10.1.0.57|beacon=8.8.1.1:443/tcp, 10.1.0.58|beacon=8.8.1.1:443/tcp]
 No more than 5 on each day. A late one from yesterday counts for yesterday, and is not summed up on its own:
   20.00 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   21.00 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
@@ -61,8 +61,8 @@ No more than 5 on each day. A late one from yesterday counts for yesterday, and 
   27.00 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   28.00 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   29.00 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
-  30.00 h: 1 more host did something unusual [10.1.0.1]
-  31.00 h: 1 more host did something unusual [10.1.0.1]
+  30.00 h: 1 more host did something unusual. [10.1.0.1|unusual=long_conns, unusual=int_host_cnt]
+  31.00 h: 1 more host did something unusual. [10.1.0.1|unusual=long_conns, unusual=int_host_cnt]
   51.00 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
 The clock was a week ahead:
   200.00 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
@@ -70,15 +70,85 @@ The clock was a week ahead:
   200.20 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   200.30 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   200.40 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
-  200.50 h: 1 more host did something unusual [10.1.0.1]
+  200.50 h: 1 more host did something unusual. [10.1.0.1|unusual=long_conns, unusual=int_host_cnt]
   40.00 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
-  40.00 h: 1 more host did something unusual [10.1.0.1]
+  40.00 h: 1 more host did something unusual. [10.1.0.1|unusual=long_conns, unusual=int_host_cnt]
   40.10 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   40.20 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   40.30 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   40.40 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
 Many hosts contact the second server, but the Notice only lists the first one:
   24.00 h: 10.1.0.255 contacts 8.8.1.1 port 444/tcp every 12 minutes, for 5.0 hours so far. Half of the gaps are within 25 % of that. At least 254 other hosts contact it. This host does the same with 1 more. [beacon=8.8.1.1:444/tcp]
+If a Notice can only list 3 hosts:
+  0.00 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
+  0.00 h: 3 more hosts did something unusual. [10.1.0.2|unusual=long_conns, unusual=int_host_cnt, 10.1.0.3|unusual=long_conns, unusual=int_host_cnt, 10.1.0.4|unusual=long_conns, unusual=int_host_cnt]
+  0.08 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
+  0.17 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 external hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=ext_host_cnt]
+  1.00 h: 4 more hosts did something unusual. Only the first 3 are listed. [10.1.0.2|unusual=long_conns, unusual=int_host_cnt, unusual=ext_host_cnt, 10.1.0.3|unusual=long_conns, unusual=int_host_cnt, 10.1.0.4|unusual=long_conns, unusual=int_host_cnt]
+Two servers for each host:
+  0 h: 4 hosts wait, and there is something left for 7
+    3 more hosts began to contact 6 external servers regularly. Servers that are not in this list follow a day later. 4 other hosts follow in the next hours. [10.1.0.6|beacon=8.8.1.6:443/tcp, 10.1.0.7|beacon=8.8.1.7:443/tcp, 10.1.0.8|beacon=8.8.1.8:443/tcp]
+  1 h: 1 hosts wait, and there is something left for 7
+    3 more hosts began to contact 6 external servers regularly. Servers that are not in this list follow a day later. 1 other host follows in the next hours. [10.1.0.9|beacon=8.8.1.9:443/tcp, 10.1.0.10|beacon=8.8.1.10:443/tcp, 10.1.0.11|beacon=8.8.1.11:443/tcp]
+  2 h: 0 hosts wait, and there is something left for 7
+    1 more host began to contact 2 external servers regularly. Servers that are not in this list follow a day later. [10.1.0.12|beacon=8.8.1.12:443/tcp]
+  24 h: 0 hosts wait, and there is something left for 4
+    10.1.0.6 contacts 8.8.2.6 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.2.6:443/tcp]
+    10.1.0.7 contacts 8.8.2.7 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.2.7:443/tcp]
+    10.1.0.8 contacts 8.8.2.8 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.2.8:443/tcp]
+  25 h: 0 hosts wait, and there is something left for 1
+    10.1.0.9 contacts 8.8.2.9 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.2.9:443/tcp]
+    10.1.0.10 contacts 8.8.2.10 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.2.10:443/tcp]
+    1 more host began to contact 1 external server regularly. [10.1.0.11|beacon=8.8.2.11:443/tcp]
+Five for some, which is more than a Notice can list:
+  0 h: 4 hosts wait, and there is something left for 7
+    3 more hosts began to contact 15 external servers regularly. Servers that are not in this list follow a day later. 4 other hosts follow in the next hours. [10.1.0.6|beacon=8.8.1.6:443/tcp, 10.1.0.7|beacon=8.8.1.7:443/tcp, 10.1.0.8|beacon=8.8.1.8:443/tcp]
+  1 h: 1 hosts wait, and there is something left for 7
+    3 more hosts began to contact 15 external servers regularly. Servers that are not in this list follow a day later. 1 other host follows in the next hours. [10.1.0.9|beacon=8.8.1.9:443/tcp, 10.1.0.10|beacon=8.8.1.10:443/tcp, 10.1.0.11|beacon=8.8.1.11:443/tcp]
+  24 h: 0 hosts wait, and there is something left for 3
+    10.1.0.6 contacts 8.8.2.6 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 3 more. [beacon=8.8.2.6:443/tcp, beacon=8.8.4.6:443/tcp, beacon=8.8.5.6:443/tcp]
+    10.1.0.7 contacts 8.8.2.7 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 3 more. [beacon=8.8.2.7:443/tcp, beacon=8.8.4.7:443/tcp, beacon=8.8.5.7:443/tcp]
+    10.1.0.8 contacts 8.8.2.8 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 3 more. [beacon=8.8.2.8:443/tcp, beacon=8.8.4.8:443/tcp, beacon=8.8.5.8:443/tcp]
+    10.1.0.12 contacts 8.8.1.12 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 4 more. [beacon=8.8.1.12:443/tcp, beacon=8.8.2.12:443/tcp, beacon=8.8.4.12:443/tcp]
+The first hosts contact it, too, but no Notice about them lists it:
+  0 h: 0 hosts wait, and there is something left for 0
+    1 more host began to contact 1 external server regularly. There will be no more Notices about servers in this list that many hosts contact. [10.1.0.6|beacon=8.8.3.1:443/tcp]
+  1 h: 0 hosts wait, and there is something left for 0
+The same server for the last 7 hosts:
+  0 h: 4 hosts wait, and there is something left for 4
+    3 more hosts began to contact 1 external server regularly. 4 other hosts follow in the next hours. [10.1.0.6|beacon=8.8.3.1:443/tcp, 10.1.0.7|beacon=8.8.3.1:443/tcp, 10.1.0.8|beacon=8.8.3.1:443/tcp]
+  1 h: 1 hosts wait, and there is something left for 1
+    3 more hosts began to contact 1 external server regularly. 1 other host follows in the next hours. [10.1.0.9|beacon=8.8.3.1:443/tcp, 10.1.0.10|beacon=8.8.3.1:443/tcp, 10.1.0.11|beacon=8.8.3.1:443/tcp]
+Many hosts contact that:
+  0 h: 0 hosts wait, and there is something left for 0
+    1 more host began to contact 1 external server regularly. There will be no more Notices about servers in this list that many hosts contact. [10.1.0.6|beacon=8.8.3.1:443/tcp]
+  1 h: 0 hosts wait, and there is something left for 0
+Another server comes before that:
+  0 h: 4 hosts wait, and there is something left for 7
+    3 more hosts began to contact 4 external servers regularly. Servers that are not in this list follow a day later. 4 other hosts follow in the next hours. [10.1.0.6|beacon=8.8.1.6:443/tcp, 10.1.0.7|beacon=8.8.1.7:443/tcp, 10.1.0.8|beacon=8.8.1.8:443/tcp]
+  1 h: 1 hosts wait, and there is something left for 7
+    3 more hosts began to contact 4 external servers regularly. Servers that are not in this list follow a day later. 1 other host follows in the next hours. [10.1.0.9|beacon=8.8.1.9:443/tcp, 10.1.0.10|beacon=8.8.1.10:443/tcp, 10.1.0.11|beacon=8.8.1.11:443/tcp]
+  2 h: 0 hosts wait, and there is something left for 7
+    1 more host began to contact 2 external servers regularly. Servers that are not in this list follow a day later. [10.1.0.12|beacon=8.8.1.12:443/tcp]
+  24 h: 0 hosts wait, and there is something left for 4
+    10.1.0.6 contacts 8.8.3.1 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. There will be no more Notices about this server. [beacon=8.8.3.1:443/tcp]
+  25 h: 0 hosts wait, and there is something left for 1
+Then the server is in the suppressions:
+  0 h: 4 hosts wait, and there is something left for 4
+    3 more hosts began to contact 1 external server regularly. 4 other hosts follow in the next hours. [10.1.0.6|beacon=8.8.3.1:443/tcp, 10.1.0.7|beacon=8.8.3.1:443/tcp, 10.1.0.8|beacon=8.8.3.1:443/tcp]
+  1 h: 0 hosts wait, and there is something left for 0
+One of two is:
+  0 h: 4 hosts wait, and there is something left for 7
+    3 more hosts began to contact 4 external servers regularly. Servers that are not in this list follow a day later. 4 other hosts follow in the next hours. [10.1.0.6|beacon=8.8.1.6:443/tcp, 10.1.0.7|beacon=8.8.1.7:443/tcp, 10.1.0.8|beacon=8.8.1.8:443/tcp]
+  1 h: 1 hosts wait, and there is something left for 4
+    3 more hosts began to contact 3 external servers regularly. 1 other host follows in the next hours. [10.1.0.9|beacon=8.8.1.9:443/tcp, 10.1.0.10|beacon=8.8.1.10:443/tcp, 10.1.0.11|beacon=8.8.1.11:443/tcp]
+  24 h: 0 hosts wait, and there is something left for 0
+    10.1.0.12 contacts 8.8.1.12 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.1.12:443/tcp]
+It is, for some of the hosts:
+  0 h: 4 hosts wait, and there is something left for 4
+    3 more hosts began to contact 1 external server regularly. 4 other hosts follow in the next hours. [10.1.0.6|beacon=8.8.3.1:443/tcp, 10.1.0.7|beacon=8.8.3.1:443/tcp, 10.1.0.8|beacon=8.8.3.1:443/tcp]
+  1 h: 0 hosts wait, and there is something left for 0
+    1 more host began to contact 1 external server regularly. [10.1.0.12|beacon=8.8.3.1:443/tcp]
 What is new:
 {"ts": 1728000000, "note": "Netbase::New_External_Port", "msg": "2003::1 used a new external destination port: 22/tcp on 8.8.1.1. None of 100 other hosts uses it. This host had no other new one in the last 27 days.", "sub": "ext_port=22/tcp", "src": "2003::1", "dst": "8.8.1.1", "p": 22, "proto": "tcp", "uid": "C1", "peer_descr": "netbase-learn", "actions": ["Notice::ACTION_LOG"], "suppress_for": 0.0}
 {"ts": 1728000001, "note": "Netbase::New_Internal_Port", "msg": "2003::1 used a new internal destination port: 32768-65535/udp on 10.1.0.9. 1 of 100 other hosts uses it. This host had other new ones in the last 24.0 hours.", "sub": "int_port=32768-65535/udp", "src": "2003::1", "dst": "10.1.0.9", "p": 40000, "proto": "udp", "uid": "C1", "peer_descr": "netbase-learn", "actions": ["Notice::ACTION_LOG"], "suppress_for": 0.0}

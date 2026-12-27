@@ -72,25 +72,28 @@ print("If it happens again, it says so again. Everything written:", output.flush
 
 print("Up to 2 Notices are wanted a day:")
 with open("suppressions.tsv", "wb") as f:
-    f.write(b"10.1.0.1|unusual=long_conns\nbeacon=8.8.1.1:443/tcp\n")
+    f.write(b"10.1.0.1|unusual=long_conns\nbeacon=8.8.1.2:443/tcp\n")
 notices = learn.Notices("notice.log", "suppressions.tsv", 2, learn.State("state.db"))
 
 
-def unusual(at, *hosts):
-    judgements = [learn.Judgement("10.1.0.%d" % host, *what, 0, 0, 0, 9) for host in hosts for what in (("long_conns", 4), ("int_host_cnt", 5))]
+def unusual(at, *hosts, second="int_host_cnt"):
+    judgements = [learn.Judgement("10.1.0.%d" % host, *what, 0, 0, 0, 9) for host in hosts for what in (("long_conns", 4), (second, 5))]
     notices.unusual((BEGIN + at, 300), judgements)
 
 
 def beacons(at, *hosts, servers=1, lasted=4):
     third, second, first = [("8.8.1.1", port, "tcp") for port in ("445", "444", "443")]
-    seen = learn.Seen()
+    beacons = learn.Beacons()
+    beacons.now, seen = BEGIN + at, beacons.seen
     seen.sources, seen.is_popular = lambda _: hosts[0], lambda server: hosts[0] >= 254 and server == first
     found = [(third, "C3", 60, 0, 3 * HOUR), (second, "C2", 700, 0.25, 5 * HOUR), (first, "C1", 0, 0, lasted * HOUR)]
-    notices.beacons(BEGIN + at, [("10.1.0.%d" % host, found[-servers:]) for host in hosts], seen)
+    beacons.news = {"10.1.0.%d" % host: found[-servers:] for host in hosts}
+    notices.beacons(beacons)
 
 
 def show_all():
     global shown
+    line = None
     with open("notice.log") as f:
         for line in f.readlines()[shown:]:
             shown += 1
@@ -143,8 +146,56 @@ show_all()
 print("Many hosts contact the second server, but the Notice only lists the first one:")
 learn.SHOWN = 1
 beacons(DAY, 255, servers=2)
-learn.SHOWN = 50
 show_all()
+
+print("If a Notice can only list 3 hosts:")
+learn.SHOWN = 3
+notices = learn.Notices("notice.log", None, 1, learn.State(":memory:"))
+unusual(0, *range(1, 5))
+unusual(300, *range(1, 6))
+unusual(600, 1, 2, second="ext_host_cnt")
+unusual(HOUR)
+show_all()
+
+
+def several(what, first, others, hours=(0, 1, 2, 24, 25), popular=(), suppressed=()):
+    """12 hosts begin to contact these servers at the same time. The first 5 get their own Notice. An hour
+    later, something is in the suppressions."""
+    print("%s:" % what)
+    notices = learn.Notices("beacons.log", "suppressions.tsv", 1, learn.State(":memory:"))
+    beacons = learn.Beacons()
+    beacons.seen.is_popular = lambda server: server[0] in popular
+    for host in range(1, 13):
+        servers = [(server.replace("x", str(host)), "443", "tcp") for server in (first if host <= 5 else others)]
+        beacons.news["10.1.0.%d" % host] = [(server, "C1", 300, 0.02, 4 * HOUR) for server in servers]
+    before = 0
+    for hour in hours:
+        beacons.now = BEGIN + hour * HOUR
+        beacons.look(learning=False)
+        with open("suppressions.tsv", "w") as f:
+            f.writelines(entry + "\n" for entry in suppressed if hour)
+        wait = notices.beacons(beacons)
+        with open("beacons.log") as f:
+            new = [json.loads(line) for line in f.readlines()[before:]]
+        before += len(new)
+        print("  %d h: %d hosts wait, and there is something left for %d" % (hour, wait, len(beacons.news)))
+        for x in new:
+            if hour or "|" in x["sub"]:
+                print("    %s [%s]" % (x["msg"], x["sub"]))
+    os.remove("beacons.log")
+
+
+own, other, another, same = "8.8.1.x", "8.8.2.x", "8.8.4.x", "8.8.3.1"
+several("Two servers for each host", [own, other], [own, other])
+several("Five for some, which is more than a Notice can list", [own], [own, other, another, "8.8.5.x", "8.8.6.x"], hours=[0, 1, 24])
+several("The first hosts contact it, too, but no Notice about them lists it", [own, other, another, same], [same], hours=[0, 1], popular=[same])
+several("The same server for the last 7 hosts", [own], [same], hours=[0, 1])
+several("Many hosts contact that", [own], [same], hours=[0, 1], popular=[same])
+several("Another server comes before that", [own], [own, same], popular=[same])
+several("Then the server is in the suppressions", [own], [same], hours=[0, 1], suppressed=["beacon=" + same])
+several("One of two is", [own], [own, same], hours=[0, 1, 24], suppressed=["beacon=" + same])
+several("It is, for some of the hosts", [own], [same], hours=[0, 1], suppressed=["10.1.0.8/30|beacon=" + same])
+learn.SHOWN = 50
 
 print("What is new:")
 notices = learn.Notices(None, None, 2, learn.State(":memory:"))

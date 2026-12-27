@@ -54,6 +54,11 @@ Many hosts and the same server:
   And another one 6 hours later: 10.1.0.0 to 8.9.1.1 every 300 s after 4.0 h, 10.1.0.8 to 8.8.1.1 every 300 s after 15.0 h
   With the first one among others, if a Notice lists 1 of them: 10.1.0.0 to 8.9.1.1 every 300 s after 9.0 h, 10.1.0.0 to 8.8.1.1 every 301 s after 9.0 h, 10.1.0.8 to 8.8.1.1 every 300 s after 129.0 h
   With the first one among others, if a Notice lists 50 of them: 10.1.0.0 to 8.9.1.1 every 300 s after 9.0 h, 10.1.0.0 to 8.8.1.1 every 301 s after 9.0 h
+  If one host an hour is reported:
+    3 hosts: 10.1.0.0 to 8.8.1.1 every 300 s after 9.0 h, 10.1.0.1 to 8.8.1.1 every 300 s after 10.0 h, 10.1.0.2 to 8.8.1.1 every 300 s after 11.0 h
+    4 hosts: 10.1.0.0 to 8.8.1.1 every 300 s after 9.0 h
+    2 hosts, the first one with another server, too, and a Notice lists 1 of them: 10.1.0.0 to 8.9.1.1 every 300 s after 9.0 h, 10.1.0.0 to 8.8.1.1 every 301 s after 9.0 h, 10.1.0.3 to 8.8.1.1 every 300 s after 10.0 h
+    2 hosts, the first one with another server, too, and a Notice lists 50 of them: 10.1.0.0 to 8.9.1.1 every 300 s after 9.0 h, 10.1.0.0 to 8.8.1.1 every 301 s after 9.0 h
   Both, but only then there are many, and 0 days of learning: 10.1.0.0 to 8.8.1.1 every 300 s after 9.0 h, 10.1.0.1 to 8.8.1.1 every 300 s after 129.0 h
   Both, but only then there are many, and 1 days of learning: 10.1.0.1 to 8.8.1.1 every 300 s after 129.0 h
   The first one is learned, and then there are many: none

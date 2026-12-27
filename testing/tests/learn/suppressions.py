@@ -2,6 +2,8 @@
 # @TEST-EXEC: { python3 %INPUT 2>&1 || touch failed; } | sed "s,$PWD/,," >output && test ! -e failed
 # @TEST-EXEC: btest-diff output
 
+import argparse
+import json
 import os
 import sys
 
@@ -85,6 +87,20 @@ print("Beacons:")
 for server in "8.8.1.1", "8.8.2.9", "8.8.3.1", "2001:db8::1", "2001:db8::2", "2001:db8:1::9":
     ask(("10.1.0.1", *("beacon=%s:%s" % (server, port) for port in ("80/tcp", "443/tcp", "50000/udp"))), server=server)
 
+print("As a Notice about several hosts has it:")
+write(b"""10.1.0.1|beacon=8.8.1.1:443/tcp, 2003::1|beacon=2001:db8::1:443/tcp, 10.1.0.2|beacon=8.8.1.2:443/tcp
+10.1.0.1|unusual=long_conns, unusual=int_host_cnt, 10.1.0.2|unusual=ext_host_cnt
+ext_asn=1, 10.1.0.1|ext_asn=2, ext_asn=3
+10.1.0.1|ext_asn=4, 10.1.0.256|ext_asn=5, ext_asn=6
+10.1.0.1|software=A|b=c, 10.1.0.2|software=D
+""")
+for source in "10.1.0.1", "10.1.0.2", "2003::1":
+    for server in "8.8.1.1", "8.8.1.2", "2001:db8::1":
+        ask((source, "beacon=%s:443/tcp" % server), server=server)
+    ask((source, "unusual=long_conns", "unusual=int_host_cnt", "unusual=ext_host_cnt"))
+    ask((source, *("ext_asn=%d" % i for i in range(1, 7))))
+    ask((source, "software=A|b=c", "software=D", "software=A"))
+
 print("Entries that mean nothing, and one that does:")
 write(b"""\xff
 ext_asn
@@ -141,3 +157,19 @@ suppressions = learn.Suppressions("none")
 ask(("10.1.0.1", "ext_asn=4"))
 suppressions = learn.Suppressions(None)
 ask(("10.1.0.1", "ext_asn=4"))
+
+print("Five hosts contact a server, the first one all the time, and the second one from the next day on:")
+row = {"id.orig_p": 50000, "id.resp_h": "8.8.1.1", "id.resp_p": 443, "proto": "tcp", "conn_state": "SF", "local_orig": True, "local_resp": False}
+with open("conn.log", "w") as f:
+    for i in range(6 * 32):
+        for host in range(1, 6 if i < 2 else 3 if i > 6 * 25 else 2):
+            f.write(json.dumps({**row, "ts": 1700000000 + i * 600 + host, "uid": "C1", "id.orig_h": "10.1.0.%d" % host}) + "\n")
+args = argparse.Namespace(parts=[], conn=["conn.log"], state=":memory:", notices="notice.log", rows=None, suppressions="learning")
+args.__dict__.update(max_hosts=100, notices_per_day=10, learn_days=1, once=True)
+for entry in "ext_asn=1", "10.1.0.1|beacon=8.8.1.1", "beacon=8.8.1.1":
+    with open("learning", "w") as f:
+        f.write(entry + "\n")
+    learn.Run(args)()
+    with open("notice.log") as f:
+        print("  %s:" % entry, *(json.loads(line)["msg"] for line in f))
+    os.remove("notice.log")

@@ -36,8 +36,9 @@ def at(times, server=WEB, source="10.1.0.1", length=0):
     return [(t + length, t, source, server) for t in times]
 
 
-def found(what, connections, others=True, learning=0, **options):
-    """Looks for beacons after each hour. The time also goes on when nobody but another host does anything."""
+def found(what, connections, others=True, learning=0, notices=100, **options):
+    """Looks for beacons after each hour. No more hosts than *notices* are reported then. The time also goes
+    on when nobody but another host does anything."""
     beacons = learn.Beacons()
     beacons.seen.key = bytes(16)
     results = []
@@ -47,7 +48,11 @@ def found(what, connections, others=True, learning=0, **options):
     for n, (end, start, source, server) in enumerate(sorted(connections)):
         beacons.add(BEGIN + end, BEGIN + start, source, server, "C%d" % n)
         if beacons.now // HOUR > beacons.looked // HOUR:
-            for source, servers in beacons.look(learning=beacons.now < BEGIN + learning, **options):
+            beacons.look(learning=beacons.now < BEGIN + learning, **options)
+            for i, (source, servers) in enumerate(beacons.due()):
+                if i >= notices:
+                    continue
+                beacons.reported(source, servers[: learn.SHOWN])
                 for (address, *_), uid, gap, spread, lasted in servers:
                     often = "every %.0f s" % gap if gap else "all the time"
                     results.append("%s to %s %s after %.1f h" % (source, address, often, (beacons.now - BEGIN) / HOUR))
@@ -138,6 +143,14 @@ uneven = visits + at(every(300, 5 * HOUR, 10 * HOUR, 0.2), source="10.1.0.0") + 
 for n in 1, 50:
     learn.SHOWN = n
     found("  With the first one among others, if a Notice lists %d of them" % n, uneven + another)
+print("  If one host an hour is reported:")
+later_on = at([20 * HOUR])
+for n in 3, 4:
+    found("    %d hosts" % n, hosts(n, beacon) + later_on, notices=1)
+for n in 1, 50:
+    learn.SHOWN = n
+    what = "    2 hosts, the first one with another server, too, and a Notice lists %d of them" % n
+    found(what, uneven + hosts(1, beacon, 3) + later_on, notices=1)
 many = hosts(6, [4 * DAY, 4 * DAY + 1])
 for days in 0, 1:
     what = "  Both, but only then there are many, and %d days of learning" % days

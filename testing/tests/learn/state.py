@@ -98,7 +98,7 @@ with open("conn.log", "w") as conn:
 write(0, 240)
 run = learn.Run(args)
 run()
-run.notices.more, run.notices.summed_up = {"10.1.0.9": True}, BEGIN + 239 * HOUR
+run.notices.more, run.notices.summed_up = {"10.1.0.9": ["long_conns", "int_host_cnt"]}, BEGIN + 239 * HOUR
 for i in range(3):
     run.limits.add("int_port", "10.1.0.%d" % i, i)
 before = everything(run)
