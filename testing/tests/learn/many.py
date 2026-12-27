@@ -10,12 +10,15 @@ MINUTE = 60
 HOUR = 60 * MINUTE
 BEGIN = 20000 * 24 * HOUR
 HOSTS = ["10.1.0.%d" % i for i in range(1, 131)]
+SERVERS = {host: ["8.8.1.%d" % i if i < 120 else "8.8.2.1"] for i, host in enumerate(HOSTS)}
+for i in 0, 99:
+    SERVERS[HOSTS[i]] += ["9.%d.%d.1" % (i, j) for j in range(70)]
 
 
 def write(first, last):
     """The logs for these hours. The last ten hosts contact the same server, and each of the others its own.
-    After 3 hours and 50 minutes, the others have many long connections, and five minutes later, the last
-    ten have even more."""
+    The first one and the hundredth contact 70 more. After 3 hours and 50 minutes, the others have many long
+    connections, and five minutes later, the last ten have even more."""
     with open("parts.log", "a") as parts, open("conn.log", "a") as conn:
         for hour in range(first, last):
             for minute in range(hour * 60, hour * 60 + 60, 5):
@@ -29,10 +32,10 @@ def write(first, last):
             start = BEGIN + hour * HOUR
             for at in range(start, start + HOUR, 10 * MINUTE):
                 for i, host in enumerate(HOSTS):
-                    server = "8.8.1.%d" % i if i < 120 else "8.8.2.1"
-                    row = {"ts": at + i, "uid": "C1", "id.orig_h": host, "id.orig_p": 50000, "id.resp_h": server, "id.resp_p": 443}
-                    row.update({"proto": "tcp", "conn_state": "SF", "local_orig": True, "local_resp": False})
-                    conn.write(json.dumps(row) + "\n")
+                    for server in SERVERS[host]:
+                        row = {"ts": at + i, "uid": "C1", "id.orig_h": host, "id.orig_p": 50000, "id.resp_h": server, "id.resp_p": 443}
+                        row.update({"proto": "tcp", "conn_state": "SF", "local_orig": True, "local_resp": False})
+                        conn.write(json.dumps(row) + "\n")
 
 
 def run(*options):
@@ -44,11 +47,13 @@ def run(*options):
         hosts = re.findall(r"([\d.]+)\|", notice["sub"])
         if hosts:
             print("  %.1f h: %s: %s" % ((notice["ts"] - BEGIN) / HOUR, kind, notice["msg"]))
-            print("    Hosts in the list: %d, from %s to %s" % (len(hosts), hosts[0], hosts[-1]))
+            print("    In the list: %d, from %s to %s" % (len(hosts), hosts[0], hosts[-1]))
         if kind == "Beacon":
-            named.update(hosts or [notice["src"]])
+            for host, server in re.findall(r"(?:([\d.]+)\|)?beacon=([\d.]+)", notice["sub"]):
+                named.update((host or notice["src"], server))
     left = [host for host in HOSTS if host not in named]
-    print("  Hosts that are in no Notice about beacons: %d, from %s to %s" % (len(left), left[0], left[-1]))
+    print("  Hosts that are in no Notice about beacons: %d, from %s to %s." % (len(left), left[0], left[-1]), end=" ")
+    print("Servers:", len({server for servers in SERVERS.values() for server in servers} - named))
 
 
 write(0, 4)

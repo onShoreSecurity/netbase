@@ -259,7 +259,8 @@ right answers that no average knows: see [step 5](#5-learning-from-the-analysts-
 - **Beacons in ordinary traffic:** one of these captures is from a university network. With a day of
   learning, there were 24 Notices in the next 43 hours (avg 0.13 per host, 178 hosts; 17 of these had
   one or two, the others none). Three of them stand for all hosts that contact the same server. In 19 of
-  them the contacts were an hour or more apart, for which a day of learning is not enough. Without
+  them the contacts were an hour or more apart, for which a day of learning is not enough. At the end of
+  the logs, `--once` adds five about servers that would have had to wait for the next day. Without
   learning, both smart home devices in IoT-23 that we tried and that have no malware were reported.
   They contact a server every hour and every 26 minutes.
   In the smart home of Phase 3, there were 20 in 13 days after a week of learning (avg 1.5 a day). Five

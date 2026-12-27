@@ -201,16 +201,18 @@ def several(what, first, others, hours=(0, 1, 2, 24, 25), popular=(), suppressed
         before += len(new)
         print("  %d h: %d hosts wait, and there is something left for %d" % (hour, wait, len(beacons.news)))
         for x in new:
-            if hour or "|" in x["sub"]:
+            if hour or "|" in x["sub"] or x["src"] == "10.1.0.5":
                 print("    %s [%s]" % (x["msg"], x["sub"]))
     os.remove("beacons.log")
 
 
 own, other, another, same = "8.8.1.x", "8.8.2.x", "8.8.4.x", "8.8.3.1"
 several("Two servers for each host", [own, other], [own, other])
-several("Five for some, which is more than a Notice can list", [own], [own, other, another, "8.8.5.x", "8.8.6.x"], hours=[0, 1, 24])
+many = [own, other, another, "8.8.5.x", "8.8.6.x"]
+several("Five for the last 7 hosts, which is more than a Notice can list", [own], many, hours=[0, 1, 2, 24, 25, 26, 48, 49])
+several("Five for the first hosts", many, [own], hours=[0, 1, 2, 24])
 several("The first hosts contact it, too, but no Notice about them lists it", [own, other, another, same], [same], hours=[0, 1], popular=[same])
-several("The same server for the last 7 hosts", [own], [same], hours=[0, 1])
+several("The same server for the last 7 hosts", [own, other, another], [same], hours=[0, 1])
 several("Many hosts contact that", [own], [same], hours=[0, 1], popular=[same])
 several("Another server comes before that", [own], [own, same], popular=[same])
 several("Then the server is in the suppressions", [own], [same], hours=[0, 1], suppressed=["beacon=" + same])

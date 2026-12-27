@@ -984,10 +984,11 @@ class Beacons:
             for key in [key for key, at in past.items() if self.now - at >= days * 86400]:
                 del past[key]
 
-    def due(self, suppressed=lambda source, server: False):
-        """The hosts for which there is something to report, and what."""
+    def due(self, suppressed=lambda source, server: False, listed=None):
+        """The hosts for which there is something to report, and what. With *listed*, what else there is about
+        these."""
         # A host that is full of them, such as one in a peer-to-peer network, is reported once a day.
-        for source in [source for source in self.news if source not in self.told]:
+        for source in [source for source in self.news if (source in listed if listed else source not in self.told)]:
             # By now, another host may stand for all that contact one of these servers, or it is suppressed.
             found = [x for x in self.news[source] if not self.is_common(x[0]) and not suppressed(source, x[0])]
             if found:
@@ -1789,28 +1790,33 @@ class Notices:
     def beacons(self, beacons):
         """One Notice for all servers that a host has begun to contact regularly. If there were too many of
         these on a day, one an hour for several hosts. Returns how many hosts have to wait for the next one."""
-        at, seen, more, waiting = beacons.now, beacons.seen, {}, 0
+        at, seen, servers, listed, waiting = beacons.now, beacons.seen, set(), {}, 0
         for source, found in beacons.due(self.suppressed_beacon):
             if self.is_wanted(at, "Beacon"):
                 self.beacon(at, source, found, seen)
-                beacons.reported(source, found[:SHOWN])
-            elif len(more) < SHOWN:
-                more[source] = found
+                beacons.reported(source, found[:SHOWN], found[SHOWN:])
+            elif len(listed) < SHOWN:
+                servers.update(x[0] for x in found)
+                listed[source] = found[:1]
                 beacons.reported(source, found[:1], found[1:])
             else:
                 waiting += 1
-        if more:
-            servers = {x[0] for found in more.values() for x in found}
-            listed = {found[0][0] for found in more.values()}
+        if listed:
+            # If these are only a few hosts, there is room for more about them.
+            more = SHOWN // len(listed) - 1
+            for source, found in beacons.due(self.suppressed_beacon, listed):
+                listed[source] += found[:more]
+                beacons.reported(source, found[:more], found[more:])
+            shown = [(source, x[0]) for source, found in listed.items() for x in found]
             what = "began to contact %d external %s regularly." % (len(servers), "server" if len(servers) == 1 else "servers")
-            if servers > listed:
-                what += " Servers that are not in this list follow a day later."
-            if any(map(seen.is_popular, listed)):
+            if servers > {server for _, server in shown}:
+                what += " Servers that are not in this list follow later."
+            if any(seen.is_popular(server) for _, server in shown):
                 what += " There will be no more Notices about servers in this list that many hosts contact."
             if waiting:
-                what += " %d other %s in the next hours." % (waiting, "host follows" if waiting == 1 else "hosts follow")
-            sub = ["%s|beacon=%s:%s/%s" % (source, *found[0][0]) for source, found in more.items()]
-            self.sum_up(at, "Beacon", what, list(more), sub)
+                what += " %d other %s later." % (waiting, "host follows" if waiting == 1 else "hosts follow")
+            sub = ["%s|beacon=%s:%s/%s" % (source, *server) for source, server in shown]
+            self.sum_up(at, "Beacon", what, list(listed), sub)
         return waiting
 
     def suppressed_beacon(self, source, server):
@@ -1839,6 +1845,8 @@ class Notices:
             message += " %s%s other hosts contact it." % ("At least " if others >= seen.MOST - 1 else "", others or "No")
         if len(found) > 1:
             message += " This host does the same with %d more." % (len(found) - 1)
+        if len(found) > SHOWN:
+            message += " Servers that are not in this list follow later."
         if any(seen.is_popular(x[0]) for x in found[:SHOWN]):
             which = "this server" if len(found) == 1 else "those that many hosts contact"
             message += " There will be no more Notices about %s." % which
@@ -1996,10 +2004,11 @@ class Run:
             if self.args.state == ":memory:":
                 # There is no next time.
                 self.learn(self.merger.take(math.inf))
-                if self.notices.more:
-                    self.notices.others(self.volumes.until)
-                while self.look():
-                    pass
+                self.notices.others(self.volumes.until)
+                self.look()
+                while self.beacons.news:
+                    self.beacons.told.clear()
+                    self.notices.beacons(self.beacons)
                 for log in self.habits:
                     self.tell(log, math.inf)
                 days = max(x.days for x in (self.volumes, *self.habits.values()))

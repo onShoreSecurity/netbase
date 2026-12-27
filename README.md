@@ -222,9 +222,9 @@ WantedBy=multi-user.target
   hours are reported as well. DNS and NTP are not, and neither is what was already regular while the
   program learned. If four or more hosts contact a server on the same day, one Notice stands for all
   of them, and says so. Beacons come on top of the 10 a day. A host gets one Notice a day for all of
-  its beacons. After the 50th of a day, there is one every hour that lists up to 50 more hosts, each
-  with one of its servers. If there are even more hosts, they follow an hour later, and the other servers
-  of a host follow a day later.
+  its beacons, with up to 50 servers in it. After the 50th Notice of a day, there is one every hour that
+  has 50 servers of as many other hosts as it can. The hosts that are left follow an hour later, and the
+  servers that are left a day later.
 * **Cost:** little. With 5,000 active hosts in the logs of four Zeek processes, an interval of five
   minutes takes a second and 270 MB of memory (avg 54 kB per host). With 20,000 hosts, it is 5 to 6 s
   and 730 MB (avg 37 kB). A million connections take 5 s in Zeek's own format and 9 s as JSON. If
@@ -334,8 +334,9 @@ rows of 100 hosts and 35 days, so take only some hosts of a large network.
 
 `compare` only knows volumes. New ports and beacons can be tried with the `conn.log` of the last
 weeks, before the program runs on the sensor. This prints the Notices that there would have been in
-the time after the first 14 days, or less with `--learn-days`. It takes one file for each Zeek
-process, in Zeek's own format or as JSON, with the oldest connections first:
+the time after the first 14 days, or less with `--learn-days`. At the end come those that would have
+had to wait for the next hour or day. It takes one file for each Zeek process, in Zeek's own format or
+as JSON, with the oldest connections first:
 
 ```
 zcat /var/log/zeek/1/conn.*.log.gz >1.log
