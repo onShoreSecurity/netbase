@@ -855,6 +855,7 @@ class Beacons:
     FEW = 36  # with fewer gaps than that, it has to be two of three
     PAUSE = 120  # seconds: a server is contacted all the time if there is never more in between
     KEEP = 360  # how many contacts with a server are remembered
+    SMALL = 20  # hosts: a server that no more than that contact does not have to wait for a place
 
     def __init__(self, max_series=500000):
         self.max_series = max_series
@@ -875,13 +876,13 @@ class Beacons:
         if self.now - self.began >= 86400:
             self.began = self.now
             self.days += 1
-        # Most servers are only contacted once, and most of the others by many hosts.
+        # Most servers are only contacted once. Of those that are common, there is nothing new to say.
         if not self.seen.before(source, server, self.now) or self.is_common(server):
             return
         key = source, server
         contacts = self.series.get(key)
         if contacts is None:
-            if not is_host(server[0]) or not self.has_room(source, server):
+            if not self.has_room(source, server) or not is_host(server[0]):
                 return
             self.servers[source] += 1
             contacts = self.series[key] = Contacts(start)
@@ -915,22 +916,30 @@ class Beacons:
         return "", network(address), port, protocol
 
     def has_room(self, source, server):
-        # In a large network, there can be many hosts for each popular server until the first one is found.
-        is_popular = self.seen.is_popular(server)
-        room = self.max_series // 2 if is_popular else self.max_series
-        if len(self.series) >= room:
-            others = "Those that many contact" if is_popular else "The others"
-            warn("Hosts contact more than %d servers again and again. %s are left out." % (room, others))
-            return False
-        if self.servers[source] >= self.max_series // 10:
+        """In a large network, the servers that everybody contacts take up the first half of the room. The
+        second half is for those of a few hosts, because malware begins with a few, and for hosts that do
+        not need much of it."""
+        n = len(self.series)
+        if n < self.max_series // 2:
+            if self.servers[source] < self.max_series // 10:
+                return True
             # A scan must not use up the room for all others.
-            warn("%s contacts more than %d servers again and again. The others are left out." % (source, self.max_series // 10))
-            return False
-        return True
+            why = "%s contacts more than %d servers again and again. The others are left out." % (source, self.max_series // 10)
+        elif n < self.max_series:
+            if self.servers[source] < self.max_series // 500 and self.seen.sources(server) <= self.SMALL:
+                return True
+            why = "Hosts contact more than %d servers again and again. " % (self.max_series // 2)
+            why += "It can take longer to find beacons to those that more than %d hosts contact." % self.SMALL
+        else:
+            why = "Hosts contact more than %d servers again and again. The others are left out." % self.max_series
+        # On every day that it is like this
+        warn(why, (why, self.now // 86400))
+        return False
 
     def look(self, learning, suppressed=lambda source, server: False):
         """Goes through the contacts since the last look. Returns what there is to report."""
         self.looked = self.now
+        is_full = len(self.series) >= self.max_series // 2
         for key, contacts in list(self.series.items()):
             source, server = key
             if not self.is_common(server):
@@ -948,9 +957,13 @@ class Beacons:
                         if learning and self.seen.is_popular(server):
                             known.append(self.anybody(server))
                     self.known.update(dict.fromkeys(known, self.now))
+                # If others wait for a place, what had enough time and is not regular has to go.
+                had_time = len(contacts.times) >= self.CONTACTS and contacts.last - contacts.times[0] >= 2 * self.LASTS
+                is_irregular = contacts.uid and not found and had_time
                 contacts.uid = None
                 # Pauses happen, such as nights and weekends.
-                if self.now - contacts.last <= (3 * 86400 if len(contacts.times) > 5 else 4 * 3600):
+                wait = 3 * 86400 if len(contacts.times) > 5 else 4 * 3600
+                if self.now - contacts.last <= wait and not (is_full and is_irregular):
                     continue
             del self.series[key]
             self.servers[source] -= 1

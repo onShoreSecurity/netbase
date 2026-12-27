@@ -2,6 +2,7 @@
 # @TEST-EXEC: { python3 %INPUT 2>&1 || touch failed; } | sed "s,$PWD/,," >output && test ! -e failed
 # @TEST-EXEC: btest-diff output
 
+import collections
 import random
 import sys
 
@@ -163,20 +164,52 @@ for start in 0, 100, 102, 105, 200, 202, 204, 98, 97, 103, 107, 150, 198, 203:
 times = [int(t - BEGIN) for t in beacons.series["10.1.0.1", WEB].times]
 print("Contacts from the second one on, those less than 3 s apart as one, even if they are logged late:", *times)
 
-beacons = learn.Beacons(max_series=20)
-for when in 0, DAY:
-    for i in range(3 * 12 * 2):
-        host = i // 3 % 12
-        beacons.add(BEGIN + when + i, BEGIN + when + i, "10.1.0.%d" % host, ("8.8.%d.%d" % (host, i % 3), "443", "tcp"), "C1")
-    print("Room for 20 servers, 2 for each host:", *(key[0][7:] + ":" + key[1][0][4:] for key in beacons.series))
-    beacons.add(BEGIN + when + 5 * HOUR, BEGIN + when + 5 * HOUR, "10.1.0.1", WEB, "C1")
+print("Room for 1000 servers, half of it for those that are not busy:")
+beacons = learn.Beacons(max_series=1000)
+
+
+def contact(what, *pairs):
+    """These hosts contact these servers twice."""
+    global clock
+    pairs = [("10.1.%d.%d" % divmod(host, 256), ("8.8.%d.%d" % divmod(server, 256), "443", "tcp")) for host, server in pairs]
+    for source, server in pairs * 2:
+        clock += 1
+        beacons.add(clock, clock, source, server, "C1")
+    print("  %s: %d of %d" % (what, sum(pair in beacons.series for pair in pairs), len(pairs)))
+
+
+for day in 0, 1:
+    clock = BEGIN + day * DAY
+    contact("One host with 101 servers", *((1, i) for i in range(101)))
+    contact("40 hosts with the same 10 servers", *((i, j) for i in range(2, 42) for j in range(200, 210)))
+    contact("After that, 21 hosts with the same one", *((i, 300) for i in range(50, 71)))
+    contact("20 hosts with the same one", *((i, 301) for i in range(50, 70)))
+    contact("One host with 3 servers", *((80, i) for i in range(400, 403)))
+    contact("The first host with another one", (1, 500))
+    contact("479 hosts with one each", *((i, 1000 + i) for i in range(100, 579)))
+    clock += 5 * HOUR
+    contact("Hours later, one host", (1, 0))
     beacons.look(learning=False)
-    print("Hours later:", len(beacons.series), "of", len(beacons.servers), "hosts")
-beacons = learn.Beacons(max_series=20)
-for end, start, source, server in sorted(hosts(15, [0, 1]) + at([1000, 1001], OTHER)):
-    beacons.add(BEGIN + end, BEGIN + start, source, server, "C1")
-rooms = [sum(server == x for _, server in beacons.series) for x in (WEB, OTHER)]
-print("Room for the 15 hosts of one server: %d, and for the one of another server: %d" % tuple(rooms))
+    print("  Those that are left: %d of %d hosts" % (len(beacons.series), len(beacons.servers)))
+
+print("If others wait for a place, what had 6 hours and is not regular has to go:")
+minutes = [0, 10, 70, 80, 140, 150, 210, 220, 280, 290, 350, 360]
+kinds = {
+    "12 contacts in 6 hours": minutes,
+    "11 contacts": minutes[:10] + minutes[-1:],
+    "a minute less": minutes[:11] + [359],
+    "every 30 minutes": range(0, 361, 30),
+}
+for n in 499, 500:
+    beacons = learn.Beacons(max_series=1000)
+    which = {"10.1.%d.%d" % divmod(i, 256): name for i, name in enumerate([*kinds] + ["12 contacts in 6 hours"] * (n - len(kinds)))}
+    for minute, source in sorted((minute, source) for source, name in which.items() for minute in [-1, *kinds[name]]):
+        beacons.add(BEGIN + minute * 60, BEGIN + minute * 60, source, ("8.8." + source[5:], "443", "tcp"), "C1")
+    for when in "after 6 hours", "later, without contacts":
+        beacons.look(learning=False)
+        left = collections.Counter(which[source] for source, _ in beacons.series)
+        print("  %d servers, %s:" % (n, when), ", ".join("%s: %d" % (name, left[name]) for name in kinds))
+        beacons.max_series = 2 * len(beacons.series)
 
 print("Days of learning:", found("On three days of 20", at([0, HOUR, 10 * DAY, 20 * DAY]), others=False).days)
 print("Days of learning:", found("After a break of 40", at([0, 40 * DAY]), others=False).days)

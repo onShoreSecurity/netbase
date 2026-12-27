@@ -254,6 +254,13 @@ WantedBy=multi-user.target
 * **Who else has a beacon to a server that many contact:** the one Notice names the first host only.
   Look in `conn.log` for the others. If one of them already did that while the program learned, as
   with the cloud service of an antivirus program, malware that uses the same service is not reported.
+* **Beacons in very large networks** can take longer to find. The program can watch 500,000 pairs of a
+  host and a server that it contacts again and again. In a university network, there are 45 of them for
+  each host. Once half of the room is taken, a pair has to go if its contacts are not regular after six
+  hours and at least 12 of them. The other half is for servers that no more than 20 hosts contact, and a
+  host only gets a place there if it has fewer than 1,000. A million packets from 255 internal
+  addresses, real or not, can take all of the room for four hours. The program warns on each day on
+  which a pair does not get a place.
 * **Servers next to known ones:** if a host has a beacon to a server, another one in the same /24
   (IPv6: /64) and on the same port is not new, and neither is another UDP port of the same server. If
   many hosts contact both, one Notice stands for both.

@@ -66,22 +66,36 @@ Many hosts and the same server:
 Temporary addresses: 2003:0:0:1:a1b2:c3d4:e5f6:0 to 8.8.1.1 every 300 s after 4.0 h, 2003:0:0:2:a1b2:c3d4:e5f6:1 to 8.8.1.1 every 300 s after 52.0 h
 Assigned addresses: 2003:0:0:1::0 to 8.8.1.1 every 300 s after 4.0 h, 2003:0:0:1::1 to 8.8.1.1 every 300 s after 28.0 h, 2003:0:0:1::2 to 8.8.1.1 every 300 s after 52.0 h, 2003:0:0:2::1 to 8.8.1.1 every 300 s after 52.0 h
 Contacts from the second one on, those less than 3 s apart as one, even if they are logged late: 97 100 105 150 200 203
-netbase-learn: 10.1.0.0 contacts more than 2 servers again and again. The others are left out.
-netbase-learn: 10.1.0.1 contacts more than 2 servers again and again. The others are left out.
-netbase-learn: 10.1.0.2 contacts more than 2 servers again and again. The others are left out.
-netbase-learn: 10.1.0.3 contacts more than 2 servers again and again. The others are left out.
-netbase-learn: 10.1.0.4 contacts more than 2 servers again and again. The others are left out.
-netbase-learn: 10.1.0.5 contacts more than 2 servers again and again. The others are left out.
-netbase-learn: 10.1.0.6 contacts more than 2 servers again and again. The others are left out.
-netbase-learn: 10.1.0.7 contacts more than 2 servers again and again. The others are left out.
-netbase-learn: 10.1.0.8 contacts more than 2 servers again and again. The others are left out.
-netbase-learn: Hosts contact more than 20 servers again and again. The others are left out.
-Room for 20 servers, 2 for each host: 0:0.0 0:0.1 1:1.0 1:1.1 2:2.0 2:2.1 3:3.0 3:3.1 4:4.0 4:4.1 5:5.0 5:5.1 6:6.0 6:6.1 7:7.0 7:7.1 8:8.0 8:8.1 9:9.0 9:9.1
-Hours later: 1 of 1 hosts
-Room for 20 servers, 2 for each host: 1:1.1 0:0.0 0:0.1 1:1.0 2:2.0 2:2.1 3:3.0 3:3.1 4:4.0 4:4.1 5:5.0 5:5.1 6:6.0 6:6.1 7:7.0 7:7.1 8:8.0 8:8.1 9:9.0 9:9.1
-Hours later: 1 of 1 hosts
-netbase-learn: Hosts contact more than 10 servers again and again. Those that many contact are left out.
-Room for the 15 hosts of one server: 10, and for the one of another server: 1
+Room for 1000 servers, half of it for those that are not busy:
+netbase-learn: 10.1.0.1 contacts more than 100 servers again and again. The others are left out.
+  One host with 101 servers: 100 of 101
+  40 hosts with the same 10 servers: 400 of 400
+netbase-learn: Hosts contact more than 500 servers again and again. It can take longer to find beacons to those that more than 20 hosts contact.
+  After that, 21 hosts with the same one: 0 of 21
+  20 hosts with the same one: 20 of 20
+  One host with 3 servers: 2 of 3
+  The first host with another one: 0 of 1
+netbase-learn: Hosts contact more than 1000 servers again and again. The others are left out.
+  479 hosts with one each: 478 of 479
+  Hours later, one host: 1 of 1
+  Those that are left: 1 of 1 hosts
+netbase-learn: 10.1.0.1 contacts more than 100 servers again and again. The others are left out.
+  One host with 101 servers: 100 of 101
+  40 hosts with the same 10 servers: 400 of 400
+netbase-learn: Hosts contact more than 500 servers again and again. It can take longer to find beacons to those that more than 20 hosts contact.
+  After that, 21 hosts with the same one: 0 of 21
+  20 hosts with the same one: 20 of 20
+  One host with 3 servers: 2 of 3
+  The first host with another one: 0 of 1
+netbase-learn: Hosts contact more than 1000 servers again and again. The others are left out.
+  479 hosts with one each: 478 of 479
+  Hours later, one host: 1 of 1
+  Those that are left: 1 of 1 hosts
+If others wait for a place, what had 6 hours and is not regular has to go:
+  499 servers, after 6 hours: 12 contacts in 6 hours: 496, 11 contacts: 1, a minute less: 1, every 30 minutes: 1
+  499 servers, later, without contacts: 12 contacts in 6 hours: 496, 11 contacts: 1, a minute less: 1, every 30 minutes: 1
+  500 servers, after 6 hours: 12 contacts in 6 hours: 0, 11 contacts: 1, a minute less: 1, every 30 minutes: 1
+  500 servers, later, without contacts: 12 contacts in 6 hours: 0, 11 contacts: 1, a minute less: 1, every 30 minutes: 1
 On three days of 20: none
 Days of learning: 3
 After a break of 40: none
