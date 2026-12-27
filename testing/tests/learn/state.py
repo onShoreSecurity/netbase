@@ -52,9 +52,9 @@ def write(first, last):
     """The logs for these hours."""
     with open("parts.log", "a") as parts, open("conn.log", "a") as conn:
 
-        def connect(at, host, server, uid, port="443/tcp"):
-            values = at, uid, host, server, *port.split("/")
-            conn.write("%.6f\t%s\t10.1.0.%d\t50000\t%s\t%s\t%s\t-\t-\tSF\tT\tF\n" % values)
+        def connect(at, host, server, uid, port="443/tcp", length=0):
+            values = at, uid, host, server, *port.split("/"), length
+            conn.write("%.6f\t%s\t10.1.0.%d\t50000\t%s\t%s\t%s\t-\t%d\tSF\tT\tF\n" % values)
 
         for hour in range(first, last):
             start = BEGIN + hour * HOUR
@@ -77,7 +77,7 @@ def write(first, last):
             for minute in range(0, 60, 10):
                 for i, (host, began) in enumerate(SERVERS):
                     if hour >= began and (hour + i) % 24 < 20:
-                        connect(start + minute * 60 + i, host, "8.8.%d.8" % i, "C%d" % (hour * i))
+                        connect(start + minute * 60 + i, host, "8.8.%d.8" % i, "C%d" % (hour * i), length=99)
             # Somebody asks one of them for something.
             values = start + HOUR - 2, "Q", "8.9.1.1", 5000 + hour % 48, "10.1.0.4", 5000 + hour % 30
             conn.write("%.6f\t%s\t%s\t%d\t%s\t%d\tudp\t-\t-\tSF\tF\tT\n" % values)
@@ -101,6 +101,10 @@ run()
 run.notices.more, run.notices.summed_up = {"10.1.0.9": ["long_conns", "int_host_cnt"]}, BEGIN + 239 * HOUR
 for i in range(3):
     run.limits.add("int_port", "10.1.0.%d" % i, i)
+# As if there had been no room for others.
+run.beacons.floor = 2
+for contacts in run.beacons.series.values():
+    contacts.floor = 1
 before = everything(run)
 
 # No file can get larger. That is much like a full disk.
@@ -149,7 +153,7 @@ def now(day):
         print("    habits from %s: hosts: %d, days: %d, until day %.1f" % (log, len(habits.hosts), habits.days, (habits.now - BEGIN) / DAY))
     asked = habits.hosts["10.1.0.4"].asked.values()
     print("    asked on %d UDP ports, last on day %d" % (len(asked), max(asked) - BEGIN // DAY))
-    assert max(beacons.seen.began, beacons.seen.day) <= beacons.now and sum(beacons.servers.values()) == len(beacons.series)
+    assert max(beacons.seen.began, beacons.seen.day) <= beacons.now
     assert all(done <= learn.time.time() for done, _ in run.merger.writers.values())
     times = [json.loads(line)["ts"] for line in open("notice.log")]
     print("    Notices: %d, the last one on day %.1f" % (len(times), (times[-1] - BEGIN) / DAY))

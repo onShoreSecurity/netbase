@@ -259,17 +259,19 @@ WantedBy=multi-user.target
 * **Who else has a beacon to a server that many contact:** the one Notice names the first host only.
   Look in `conn.log` for the others. If one of them already did that while the program learned, as
   with the cloud service of an antivirus program, malware that uses the same service is not reported.
-* **Beacons in very large networks** can take longer to find. The program can watch 500,000 pairs of a
-  host and a server that it contacts again and again. In a university network, there are 45 of them for
-  each host. Once half of the room is taken, a pair has to go if its contacts are not regular after six
-  hours and at least 12 of them. The other half is for servers that no more than 20 hosts contact, and a
-  host only gets a place there if it has fewer than 1,000. A million packets from 255 internal
-  addresses, real or not, can take all of the room for four hours. The program warns on each day on
-  which a pair does not get a place.
+* **Some beacons in very large networks:** the program can watch 500,000 pairs of a host and a server
+  that it contacts again and again. In a university network, there are 45 of them for each host, so that
+  is enough for 11,000 hosts. If there are more, the pairs go first that had no contact for three times as
+  long as usual, and then those with the fewest contacts. Beacons go on, so most of them stay. With the
+  hosts of that network and a sixth of the room that they need, the program still found the beacons of 75
+  hosts instead of 85. The first ones to be missed have an hour or more between two contacts, or are from
+  computers that are on for less than three hours a day. The program warns on each day on which a pair
+  has to go.
 * **Beacons behind very many other contacts:** if there are more than 3.4 million new pairs of a host
   and a server between two contacts, the second one counts as the first. For a beacon every four hours,
   that takes 230 new pairs a second, and for one every five minutes 11,000. A fast scan of the Internet
-  from your network can do that.
+  from your network can do that. Contacts of pairs that are not new also hide a beacon if there are more
+  than 500,000 of them, real or not, for each of its own. For one every ten minutes, that is 800 a second.
 * **Servers next to known ones:** if a host has a beacon to a server, another one in the same /24
   (IPv6: /64) and on the same port is not new, and neither is another UDP port of the same server. If
   many hosts contact both, one Notice stands for both.

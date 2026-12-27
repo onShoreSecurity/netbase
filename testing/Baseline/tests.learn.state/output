@@ -28,7 +28,7 @@ limits.most: the same
 limits.limits: the same 
 beacons.max_series: the same 
 beacons.series: the same 
-beacons.servers: the same 
+beacons.floor: the same 
 beacons.known: the same 
 beacons.news: the same 
 beacons.told: the same 

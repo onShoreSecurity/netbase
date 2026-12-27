@@ -9,7 +9,8 @@ import sys
 import learn
 
 sys.stderr = sys.stdout
-HOUR = 3600
+MINUTE = 60
+HOUR = 60 * MINUTE
 DAY = 24 * HOUR
 BEGIN = 20000 * DAY
 WEB = "8.8.1.1", "443", "tcp"
@@ -36,10 +37,10 @@ def at(times, server=WEB, source="10.1.0.1", length=0):
     return [(t + length, t, source, server) for t in times]
 
 
-def found(what, connections, others=True, learning=0, notices=100, **options):
+def found(what, connections, others=True, learning=0, notices=100, places=500000, **options):
     """Looks for beacons after each hour. No more hosts than *notices* are reported then. The time also goes
     on when nobody but another host does anything."""
-    beacons = learn.Beacons()
+    beacons = learn.Beacons(places)
     beacons.seen.key = bytes(16)
     results = []
     if others:
@@ -177,52 +178,87 @@ for start in 0, 100, 102, 105, 200, 202, 204, 98, 97, 103, 107, 150, 198, 203:
 times = [int(t - BEGIN) for t in beacons.series["10.1.0.1", WEB].times]
 print("Contacts from the second one on, those less than 3 s apart as one, even if they are logged late:", *times)
 
-print("Room for 1000 servers, half of it for those that are not busy:")
-beacons = learn.Beacons(max_series=1000)
+found("Every 3 hours, for 2 hours and 50 minutes each time", at(every(3 * HOUR, 60, 5 * DAY), length=170 * MINUTE))
+
+NOW = DAY
 
 
-def contact(what, *pairs):
-    """These hosts contact these servers twice."""
-    global clock
-    pairs = [("10.1.%d.%d" % divmod(host, 256), ("8.8.%d.%d" % divmod(server, 256), "443", "tcp")) for host, server in pairs]
-    for source, server in pairs * 2:
-        clock += 1
-        beacons.add(clock, clock, source, server, "C1")
-    print("  %s: %d of %d" % (what, sum(pair in beacons.series for pair in pairs), len(pairs)))
+def ago(first, last, step=1):
+    """From so many minutes ago until so many minutes ago."""
+    return [NOW - minute * MINUTE for minute in range(first, last - 1, -step)]
 
 
-for day in 0, 1:
-    clock = BEGIN + day * DAY
-    contact("One host with 101 servers", *((1, i) for i in range(101)))
-    contact("40 hosts with the same 10 servers", *((i, j) for i in range(2, 42) for j in range(200, 210)))
-    contact("After that, 21 hosts with the same one", *((i, 300) for i in range(50, 71)))
-    contact("20 hosts with the same one", *((i, 301) for i in range(50, 70)))
-    contact("One host with 3 servers", *((80, i) for i in range(400, 403)))
-    contact("The first host with another one", (1, 500))
-    contact("479 hosts with one each", *((i, 1000 + i) for i in range(100, 579)))
-    clock += 5 * HOUR
-    contact("Hours later, one host", (1, 0))
-    beacons.look(learning=False)
-    print("  Those that are left: %d of %d hosts" % (len(beacons.series), len(beacons.servers)))
+def by_chance(n, first, last):
+    return sorted(random.uniform(*ago(first, first) + ago(last, last)) for _ in range(n))
 
-print("If others wait for a place, what had 6 hours and is not regular has to go:")
-minutes = [0, 10, 70, 80, 140, 150, 210, 220, 280, 290, 350, 360]
+
+print("There is room for 15 pairs. When others come, these have to go, one after the other:")
 kinds = {
-    "12 contacts in 6 hours": minutes,
-    "11 contacts": minutes[:10] + minutes[-1:],
-    "a minute less": minutes[:11] + [359],
-    "every 30 minutes": range(0, 361, 30),
+    "6 times until 17 minutes ago": ago(42, 17, 5),
+    "6 times until 16 minutes ago": ago(41, 16, 5),
+    "6 times until 14 minutes ago": ago(39, 14, 5),
+    "Twice, 90 and 8 minutes ago": ago(90, 90) + ago(8, 8),
+    "Twice, 60 and 9 minutes ago": ago(60, 60) + ago(9, 9),
+    "8 times in half a minute": [NOW - 7 * MINUTE + i * 3.5 for i in range(8)],
+    "8 times, 3 connections each time": [at + i * 4 for at in ago(160, 20, 20) for i in range(3)],
+    "10 times, 3 connections each time that end in reverse order": [at + i * 4 for at in ago(181, 1, 20) for i in (2, 1, 0)],
+    "6 times, 2 connections each time that end in reverse order": [at + i * 40 for at in ago(101, 1, 20) for i in (1, 0)],
+    "11 times, for an hour each time": ago(110, 60, 5),
+    "13 times until 2 hours ago, regular": ago(240, 120, 10),
+    "13 times, regular, and then at random times until an hour ago": ago(420, 300, 10) + by_chance(30, 240, 60),
+    "At random times all day": by_chance(1440, 1440, 2),
 }
-for n in 499, 500:
-    beacons = learn.Beacons(max_series=1000)
-    which = {"10.1.%d.%d" % divmod(i, 256): name for i, name in enumerate([*kinds] + ["12 contacts in 6 hours"] * (n - len(kinds)))}
-    for minute, source in sorted((minute, source) for source, name in which.items() for minute in [-1, *kinds[name]]):
-        beacons.add(BEGIN + minute * 60, BEGIN + minute * 60, source, ("8.8." + source[5:], "443", "tcp"), "C1")
-    for when in "after 6 hours", "later, without contacts":
+connections = []
+for kind, times in kinds.items():
+    connections += at([min(times) - 1], source=kind)  # it takes two contacts to have a place
+    n = 3 if "3 connections" in kind else 2
+    for i, start in enumerate(times):
+        end = start + HOUR if "for an hour" in kind else times[i // n * n] + 5 + i % n if "reverse" in kind else start
+        connections.append((end, start, kind, WEB))
+beacons = learn.Beacons(15)
+for end, start, source, server in sorted(connections):
+    if end > NOW - 4 * HOUR and not beacons.looked:
         beacons.look(learning=False)
-        left = collections.Counter(which[source] for source, _ in beacons.series)
-        print("  %d servers, %s:" % (n, when), ", ".join("%s: %d" % (name, left[name]) for name in kinds))
-        beacons.max_series = 2 * len(beacons.series)
+    beacons.add(BEGIN + end, BEGIN + start, source, server, "C1")
+beacons.look(learning=False)
+left = dict(beacons.series)
+for n in range(1, 1000):
+    for second in 0, 0.01:
+        beacons.add(BEGIN + NOW + n / 30 + second, BEGIN + NOW + n / 30 + second, "Another one (%d)" % n, WEB, "C1")
+    for source, server in sorted(left.keys() - beacons.series.keys()):
+        print("  %s: when %d others came. The next one begins with %d points." % (source, n, beacons.floor))
+        del left[source, server]
+print(*("  %s: not at all" % source for source, _ in left), sep="\n")
+
+beacons = learn.Beacons(100)
+for day in 0, 1:
+    # A hundred hosts have two points, except for the first five of them. Then there is another one.
+    contacts = [(host, second) for second in (0, 100, 200) for host in range(100) if second < 200 or host >= 5]
+    for host, second in contacts + [(100, 300), (100, 301)]:
+        start = BEGIN + day * DAY + second + host / 100
+        beacons.add(start, start, "10.%d.0.%d" % (day, host), WEB, "C1")
+        if second == 200 and host == 99:
+            print("Day %d: %d pairs, and there is no room for more." % (day, len(beacons.series)))
+    print("  With one more, there are %d. The next one begins with %d points." % (len(beacons.series), beacons.floor))
+    beacons.now += DAY / 2
+    beacons.look(learning=False)
+
+
+def others(n, each):
+    """In 5 minutes, another host contacts *n* servers: the same ones each time if it contacts *each* of them
+    only once, or new ones."""
+    connections = []
+    for i, start in enumerate(every(300 / n, 0, 10 * HOUR)):
+        server = "9.%d.%d.1" % divmod(i % n if each == 1 else i, 256), "9", "udp"
+        connections += at([start + k * 40 for k in range(each)], server, "10.2.0.1")
+    return connections
+
+
+print("There is room for 100 pairs, and each 5 minutes, other hosts contact:")
+beacon = at(every(300, HOUR, 10 * HOUR))
+for n, each in (80, 1), (120, 1), (80, 2), (120, 2), (40, 3), (60, 3):
+    what = "%d servers, the same each time" % n if each == 1 else "%d new servers, %d times each" % (n, each)
+    found("  " + what, others(n, each) + beacon, places=100, notices=1)
 
 print("Days of learning:", found("On three days of 20", at([0, HOUR, 10 * DAY, 20 * DAY]), others=False).days)
 print("Days of learning:", found("After a break of 40", at([0, 40 * DAY]), others=False).days)

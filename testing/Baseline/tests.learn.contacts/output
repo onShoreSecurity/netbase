@@ -71,36 +71,35 @@ Many hosts and the same server:
 Temporary addresses: 2003:0:0:1:a1b2:c3d4:e5f6:0 to 8.8.1.1 every 300 s after 4.0 h, 2003:0:0:2:a1b2:c3d4:e5f6:1 to 8.8.1.1 every 300 s after 52.0 h
 Assigned addresses: 2003:0:0:1::0 to 8.8.1.1 every 300 s after 4.0 h, 2003:0:0:1::1 to 8.8.1.1 every 300 s after 28.0 h, 2003:0:0:1::2 to 8.8.1.1 every 300 s after 52.0 h, 2003:0:0:2::1 to 8.8.1.1 every 300 s after 52.0 h
 Contacts from the second one on, those less than 3 s apart as one, even if they are logged late: 97 100 105 150 200 203
-Room for 1000 servers, half of it for those that are not busy:
-netbase-learn: 10.1.0.1 contacts more than 100 servers again and again. The others are left out.
-  One host with 101 servers: 100 of 101
-  40 hosts with the same 10 servers: 400 of 400
-netbase-learn: Hosts contact more than 500 servers again and again. It can take longer to find beacons to those that more than 20 hosts contact.
-  After that, 21 hosts with the same one: 0 of 21
-  20 hosts with the same one: 20 of 20
-  One host with 3 servers: 2 of 3
-  The first host with another one: 0 of 1
-netbase-learn: Hosts contact more than 1000 servers again and again. The others are left out.
-  479 hosts with one each: 478 of 479
-  Hours later, one host: 1 of 1
-  Those that are left: 1 of 1 hosts
-netbase-learn: 10.1.0.1 contacts more than 100 servers again and again. The others are left out.
-  One host with 101 servers: 100 of 101
-  40 hosts with the same 10 servers: 400 of 400
-netbase-learn: Hosts contact more than 500 servers again and again. It can take longer to find beacons to those that more than 20 hosts contact.
-  After that, 21 hosts with the same one: 0 of 21
-  20 hosts with the same one: 20 of 20
-  One host with 3 servers: 2 of 3
-  The first host with another one: 0 of 1
-netbase-learn: Hosts contact more than 1000 servers again and again. The others are left out.
-  479 hosts with one each: 478 of 479
-  Hours later, one host: 1 of 1
-  Those that are left: 1 of 1 hosts
-If others wait for a place, what had 6 hours and is not regular has to go:
-  499 servers, after 6 hours: 12 contacts in 6 hours: 496, 11 contacts: 1, a minute less: 1, every 30 minutes: 1
-  499 servers, later, without contacts: 12 contacts in 6 hours: 496, 11 contacts: 1, a minute less: 1, every 30 minutes: 1
-  500 servers, after 6 hours: 12 contacts in 6 hours: 0, 11 contacts: 1, a minute less: 1, every 30 minutes: 1
-  500 servers, later, without contacts: 12 contacts in 6 hours: 0, 11 contacts: 1, a minute less: 1, every 30 minutes: 1
+Every 3 hours, for 2 hours and 50 minutes each time: 10.1.0.1 to 8.8.1.1 every 10800 s after 39.0 h
+There is room for 15 pairs. When others come, these have to go, one after the other:
+netbase-learn: Hosts contact more than 15 servers again and again. Those with the fewest contacts are left out.
+  6 times until 17 minutes ago: when 3 others came. The next one begins with 0 points.
+  6 times until 16 minutes ago: when 4 others came. The next one begins with 0 points.
+  13 times, regular, and then at random times until an hour ago: when 5 others came. The next one begins with 0 points.
+  8 times in half a minute: when 6 others came. The next one begins with 1 points.
+  Twice, 60 and 9 minutes ago: when 12 others came. The next one begins with 2 points.
+  Twice, 90 and 8 minutes ago: when 13 others came. The next one begins with 2 points.
+  6 times until 14 minutes ago: when 44 others came. The next one begins with 6 points.
+  8 times, 3 connections each time: when 62 others came. The next one begins with 8 points.
+  10 times, 3 connections each time that end in reverse order: when 82 others came. The next one begins with 10 points.
+  11 times, for an hour each time: when 93 others came. The next one begins with 11 points.
+  6 times, 2 connections each time that end in reverse order: when 105 others came. The next one begins with 12 points.
+  13 times until 2 hours ago, regular: when 118 others came. The next one begins with 13 points.
+  At random times all day: not at all
+Day 0: 100 pairs, and there is no room for more.
+netbase-learn: Hosts contact more than 100 servers again and again. Those with the fewest contacts are left out.
+  With one more, there are 91. The next one begins with 2 points.
+Day 1: 100 pairs, and there is no room for more.
+netbase-learn: Hosts contact more than 100 servers again and again. Those with the fewest contacts are left out.
+  With one more, there are 91. The next one begins with 4 points.
+There is room for 100 pairs, and each 5 minutes, other hosts contact:
+  80 servers, the same each time: 10.2.0.1 to 9.0.0.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.1.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.2.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.3.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.4.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.5.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.6.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.7.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.8.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.9.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.10.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.11.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.12.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.13.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.14.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.15.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.16.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.17.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.18.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.19.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.20.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.21.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.22.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.23.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.24.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.25.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.26.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.27.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.28.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.29.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.30.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.31.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.32.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.33.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.34.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.35.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.36.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.37.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.38.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.39.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.40.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.41.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.42.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.43.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.44.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.45.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.46.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.47.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.48.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.49.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.50.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.51.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.52.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.53.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.54.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.55.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.56.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.57.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.58.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.59.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.60.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.61.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.62.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.63.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.64.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.65.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.66.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.67.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.68.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.69.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.70.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.71.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.72.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.73.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.74.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.75.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.76.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.77.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.78.1 every 300 s after 4.0 h, 10.2.0.1 to 9.0.79.1 every 300 s after 4.0 h, 10.1.0.1 to 8.8.1.1 every 300 s after 5.0 h
+  120 servers, the same each time: none
+  80 new servers, 2 times each: 10.1.0.1 to 8.8.1.1 every 300 s after 5.0 h
+  120 new servers, 2 times each: none
+  40 new servers, 3 times each: 10.1.0.1 to 8.8.1.1 every 300 s after 5.0 h
+  60 new servers, 3 times each: 10.1.0.1 to 8.8.1.1 every 300 s after 5.0 h
 On three days of 20: none
 Days of learning: 3
 After a break of 40: none
