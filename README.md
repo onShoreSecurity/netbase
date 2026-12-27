@@ -227,10 +227,12 @@ WantedBy=multi-user.target
   of a host follow a day later.
 * **Cost:** little. With 5,000 active hosts in the logs of four Zeek processes, an interval of five
   minutes takes a second and 270 MB of memory (avg 54 kB per host). With 20,000 hosts, it is 5 to 6 s
-  and 730 MB (avg 37 kB). A million connections take 6 to 12 s in Zeek's own format and 11 to 18 s as
-  JSON. Every server that a host contacts again and again takes 1 to 4 kB more, and every port, ASN,
-  country or software that it used in the last 35 days takes 130 bytes. In the file with the state, a
-  host has 8 kB.
+  and 730 MB (avg 37 kB). A million connections take 5 s in Zeek's own format and 9 s as JSON. If
+  thousands of hosts contact the same servers again and again, that is 12 and 19 s. Every server that a
+  host contacts again and again takes 0.5 to 3.5 kB more, depending on how often that is. There is room
+  for 500,000 of these, so all of them take no more than 1.7 GB. Every port, ASN, country or software
+  that a host used in the last 35 days takes 130 bytes. In the file with the state, a host has 8 kB, and
+  each of these servers 0.1 to 4 kB. That takes twice the room on the disk, because of SQLite's journal.
 
 ## What it cannot see
 

@@ -264,6 +264,10 @@ right answers that no average knows: see [step 5](#5-learning-from-the-analysts-
   They contact a server every hour and every 26 minutes.
   In the smart home of Phase 3, there were 20 in 13 days after a week of learning (avg 1.5 a day). Five
   of these were about one device, whose cloud service has another address every few days.
+- **Beacons in large networks:** we put eight days of the three CTU-13 captures on top of each other.
+  That is a day of 1,643 hosts, and the program found beacons of 84 of them to 131 servers. With a
+  twelfth of the memory that it has for beacons, as if there were 20,000 hosts, it found those of 83
+  hosts to 132 servers.
 - **Simulated beacons** with 5 % of the contacts missing, found within a day. Up to 15 minutes, that
   mostly took 3 to 4 hours, and with an hour 9 to 13.
 
