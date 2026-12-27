@@ -30,6 +30,7 @@ Every other one is long, and logged when it ends: 10.1.0.1 to 8.8.1.1 every 300 
 Every 5 minutes for 170 minutes in all, with a pause of 25: none
 Every 5 minutes for 200 minutes in all, with a pause of 25: 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h
 Not to hosts: none
+The most regular one comes first, and what is there all the time after that: 10.1.0.1 to 8.9.2.1 every 300 s after 4.0 h, 10.1.0.1 to 8.9.1.1 every 285 s after 4.0 h, 10.1.0.1 to 8.8.1.1 all the time after 4.0 h
 A host is reported once a day: 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h, 10.1.0.1 to 8.9.1.1 every 300 s after 28.0 h
 Not for what is in the suppressions: 10.1.0.1 to 8.9.1.1 every 300 s after 6.0 h
 A server next to it after a day: 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h
@@ -37,10 +38,31 @@ Another tcp port after a day: 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h, 10.1.
 Another udp port after a day: 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h
 Again after 20 days: 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h
 Again after 40 days: 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h, 10.1.0.1 to 8.8.1.1 every 300 s after 964.0 h
-The same server from 3 hosts: 10.1.0.0 to 8.8.1.1 every 300 s after 4.0 h, 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h, 10.1.0.2 to 8.8.1.1 every 300 s after 4.0 h
-The same server from 4 hosts: none
-From 4 hosts, and 20 days later: none
-From 4 hosts, and 40 days later: 10.1.0.1 to 8.8.1.1 every 300 s after 964.0 h
+Many hosts and the same server:
+  Regularly from 3 hosts: 10.1.0.0 to 8.8.1.1 every 300 s after 4.0 h, 10.1.0.1 to 8.8.1.1 every 300 s after 4.0 h, 10.1.0.2 to 8.8.1.1 every 300 s after 4.0 h
+    Watched after that: 3
+  Regularly from 4 hosts: 10.1.0.0 to 8.8.1.1 every 300 s after 4.0 h
+    Watched after that: 0
+  4 contacted it twice, then one regularly: 10.1.0.0 to 8.8.1.1 every 300 s after 8.0 h
+  And another one 5 days later: 10.1.0.0 to 8.8.1.1 every 300 s after 8.0 h
+  On another port: 10.1.0.0 to 8.8.1.1 every 300 s after 8.0 h, 10.1.0.8 to 8.8.1.1 every 300 s after 129.0 h
+  With the first one during the learning: none
+  With the first one in the suppressions, and 0 days of learning: 10.1.0.8 to 8.8.1.1 every 300 s after 129.0 h
+  With the first one in the suppressions, and 1 days of learning: 10.1.0.8 to 8.8.1.1 every 300 s after 129.0 h
+  Two are found at the same time, and the second one begins with another server after that: 10.1.0.0 to 8.8.1.1 every 300 s after 8.0 h, 10.1.0.1 to 8.9.1.1 every 300 s after 14.0 h
+  With the first one reported for something else: 10.1.0.0 to 8.9.1.1 every 300 s after 4.0 h, 10.1.0.0 to 8.8.1.1 every 300 s after 28.0 h
+  And another one 6 hours later: 10.1.0.0 to 8.9.1.1 every 300 s after 4.0 h, 10.1.0.8 to 8.8.1.1 every 300 s after 15.0 h
+  With the first one among others, if a Notice lists 1 of them: 10.1.0.0 to 8.9.1.1 every 300 s after 9.0 h, 10.1.0.0 to 8.8.1.1 every 301 s after 9.0 h, 10.1.0.8 to 8.8.1.1 every 300 s after 129.0 h
+  With the first one among others, if a Notice lists 50 of them: 10.1.0.0 to 8.9.1.1 every 300 s after 9.0 h, 10.1.0.0 to 8.8.1.1 every 301 s after 9.0 h
+  Both, but only then there are many, and 0 days of learning: 10.1.0.0 to 8.8.1.1 every 300 s after 9.0 h, 10.1.0.1 to 8.8.1.1 every 300 s after 129.0 h
+  Both, but only then there are many, and 1 days of learning: 10.1.0.1 to 8.8.1.1 every 300 s after 129.0 h
+  The first one is learned, and then there are many: none
+  Another one to a server next to it: 10.1.0.0 to 8.8.1.1 every 300 s after 8.0 h, 10.1.0.8 to 8.8.1.99 every 300 s after 129.0 h
+  Which many contact, too: 10.1.0.0 to 8.8.1.1 every 300 s after 8.0 h
+  Another one after 20 days without many: 10.1.0.0 to 8.8.1.1 every 300 s after 8.0 h
+  Another one after 40 days without many: 10.1.0.0 to 8.8.1.1 every 300 s after 8.0 h, 10.1.0.8 to 8.8.1.1 every 300 s after 969.0 h
+  After 60 days with many every 10 days: 10.1.0.0 to 8.8.1.1 every 300 s after 8.0 h
+  Among 20 that contact it at random times: 10.1.0.0 to 8.8.1.1 every 300 s after 9.0 h
 Temporary addresses: 2003:0:0:1:a1b2:c3d4:e5f6:0 to 8.8.1.1 every 300 s after 4.0 h, 2003:0:0:2:a1b2:c3d4:e5f6:1 to 8.8.1.1 every 300 s after 52.0 h
 Assigned addresses: 2003:0:0:1::0 to 8.8.1.1 every 300 s after 4.0 h, 2003:0:0:1::1 to 8.8.1.1 every 300 s after 28.0 h, 2003:0:0:1::2 to 8.8.1.1 every 300 s after 52.0 h, 2003:0:0:2::1 to 8.8.1.1 every 300 s after 52.0 h
 Contacts from the second one on, those less than 3 s apart as one, even if they are logged late: 97 100 105 150 200 203
@@ -58,6 +80,8 @@ Room for 20 servers, 2 for each host: 0:0.0 0:0.1 1:1.0 1:1.1 2:2.0 2:2.1 3:3.0 
 Hours later: 1 of 1 hosts
 Room for 20 servers, 2 for each host: 1:1.1 0:0.0 0:0.1 1:1.0 2:2.0 2:2.1 3:3.0 3:3.1 4:4.0 4:4.1 5:5.0 5:5.1 6:6.0 6:6.1 7:7.0 7:7.1 8:8.0 8:8.1 9:9.0 9:9.1
 Hours later: 1 of 1 hosts
+netbase-learn: Hosts contact more than 10 servers again and again. Those that many contact are left out.
+Room for the 15 hosts of one server: 10, and for the one of another server: 1
 On three days of 20: none
 Days of learning: 3
 After a break of 40: none

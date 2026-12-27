@@ -82,12 +82,11 @@ def unusual(at, *hosts):
 
 
 def beacons(at, *hosts, servers=1, lasted=4):
-    server = "8.8.1.1", "443", "tcp"
+    third, second, first = [("8.8.1.1", port, "tcp") for port in ("445", "444", "443")]
     seen = learn.Seen()
-    seen.sources = lambda _: hosts[0]
-    # The most regular one comes first, and what is there all the time after that.
-    found = [(server, "C1", 0, 0, lasted * HOUR), (server, "C2", 700, 0.25, 5 * HOUR), (server, "C3", 60, 0, 3 * HOUR)]
-    notices.beacons(BEGIN + at, [("10.1.0.%d" % host, found[:servers]) for host in hosts], seen)
+    seen.sources, seen.is_popular = lambda _: hosts[0], lambda server: hosts[0] >= 254 and server == first
+    found = [(third, "C3", 60, 0, 3 * HOUR), (second, "C2", 700, 0.25, 5 * HOUR), (first, "C1", 0, 0, lasted * HOUR)]
+    notices.beacons(BEGIN + at, [("10.1.0.%d" % host, found[-servers:]) for host in hosts], seen)
 
 
 def show_all():
@@ -110,6 +109,8 @@ for hour in 3, 4, 5, 6, 7, 24:
 unusual(25 * HOUR)
 beacons(0, 1, servers=3)
 beacons(0, 2, servers=2)
+beacons(0, 254)
+beacons(0, 255, servers=2)
 beacons(0, *range(3, 90))
 beacons(DAY, 1)
 print(show_all(), end="")
@@ -124,9 +125,11 @@ unusual(HOUR + 300, 2, 3)
 unusual(2 * HOUR, 6)
 beacons(1, 1, servers=3, lasted=4.1)
 beacons(1, 2, servers=1)
+beacons(0, 254)
+beacons(0, 255, servers=2)
 beacons(0, *range(3, 90))
 beacons(0, *range(3, 91))
-beacons(HOUR, *range(11, 90))
+beacons(HOUR, *range(9, 90))
 show_all()
 print("No more than 5 on each day. A late one from yesterday counts for yesterday, and is not summed up on its own:")
 notices = learn.Notices("notice.log", None, 1, learn.State(":memory:"))
@@ -136,6 +139,11 @@ show_all()
 print("The clock was a week ahead:")
 for hour in 200, 200.1, 200.2, 200.3, 200.4, 200.5, 200.6, 40, 40.1, 40.2, 40.3, 40.4, 40.5, 40.6:
     unusual(hour * HOUR, 1)
+show_all()
+print("Many hosts contact the second server, but the Notice only lists the first one:")
+learn.SHOWN = 1
+beacons(DAY, 255, servers=2)
+learn.SHOWN = 50
 show_all()
 
 print("What is new:")

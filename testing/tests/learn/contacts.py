@@ -14,6 +14,7 @@ BEGIN = 20000 * DAY
 WEB = "8.8.1.1", "443", "tcp"
 OTHER = "8.9.1.1", "443", "tcp"
 random.seed(1)
+learn.Seen.SIZE = 1 << 20  # so that there is less to go through every day
 
 
 def every(period, first, last, spread=0.0):
@@ -34,9 +35,10 @@ def at(times, server=WEB, source="10.1.0.1", length=0):
     return [(t + length, t, source, server) for t in times]
 
 
-def found(what, connections, others=True, **options):
+def found(what, connections, others=True, learning=0, **options):
     """Looks for beacons after each hour. The time also goes on when nobody but another host does anything."""
     beacons = learn.Beacons()
+    beacons.seen.key = bytes(16)
     results = []
     if others:
         hours = range(int(max(end for end, *_ in connections) / HOUR) + 1)
@@ -44,7 +46,7 @@ def found(what, connections, others=True, **options):
     for n, (end, start, source, server) in enumerate(sorted(connections)):
         beacons.add(BEGIN + end, BEGIN + start, source, server, "C%d" % n)
         if beacons.now // HOUR > beacons.looked // HOUR:
-            for source, servers in beacons.look(learning=False, **options):
+            for source, servers in beacons.look(learning=beacons.now < BEGIN + learning, **options):
                 for (address, *_), uid, gap, spread, lasted in servers:
                     often = "every %.0f s" % gap if gap else "all the time"
                     results.append("%s to %s %s after %.1f h" % (source, address, often, (beacons.now - BEGIN) / HOUR))
@@ -88,6 +90,8 @@ for last in 195, 225:
     found("Every 5 minutes for %d minutes in all, with a pause of 25" % (last - 25), pause)
 found("Not to hosts", [x for a in ("239.1.1.1", "255.255.255.255", "ff02::1") for x in at(every(60, 0, 5 * HOUR), (a, "9", "udp"))])
 
+three = at(randomly(20, 0, 5 * HOUR)) + at(every(300, 0, 5 * HOUR, 0.5), OTHER) + at(every(300, 0, 5 * HOUR), ("8.9.2.1", *WEB[1:]))
+found("The most regular one comes first, and what is there all the time after that", three)
 twice = at(every(300, 0, 6 * HOUR)) + at(every(300, 2 * HOUR, 9 * HOUR), OTHER)
 found("A host is reported once a day", twice + at([28 * HOUR]))
 found("Not for what is in the suppressions", twice, suppressed=lambda source, server: server == WEB)
@@ -97,13 +101,58 @@ for protocol in "tcp", "udp":
     found("Another %s port after a day" % protocol, at(every(300, 0, 5 * HOUR), ports[0]) + at(every(300, 30 * HOUR, 35 * HOUR), ports[1]))
 for days in 20, 40:
     found("Again after %d days" % days, at(every(300, 0, 5 * HOUR)) + at(every(300, days * DAY, days * DAY + 5 * HOUR)))
-for hosts in 3, 4:
-    # They are found one after the other.
-    all_hosts = [x for i in range(hosts) for x in at(every(300, i * 60, 10 * HOUR), source="10.1.0.%d" % i)]
-    found("The same server from %d hosts" % hosts, all_hosts)
+
+
+def hosts(n, times, first=0):
+    """The same from several hosts, one minute after the other."""
+    return [x for i in range(first, first + n) for x in at((t + i * 60 for t in times), source="10.1.0.%d" % i)]
+
+
+print("Many hosts and the same server:")
+for n in 3, 4:
+    watched = found("  Regularly from %d hosts" % n, hosts(n, [*every(300, 0, 10 * HOUR)])).series
+    print("    Watched after that:", sum(server == WEB for _, server in watched))
+# Anybody can do that with false addresses, before the first of these hosts begins.
+visits = hosts(4, [0, 1])
+beacon = [*every(300, 5 * HOUR, 10 * HOUR)]
+one = visits + hosts(1, beacon)
+found("  4 contacted it twice, then one regularly", one)
+later = [t + 5 * DAY for t in beacon]
+another = hosts(1, later, 8)
+found("  And another one 5 days later", one + another)
+found("  On another port", one + [(*x[:3], ("8.8.1.1", "80", "tcp")) for x in hosts(4, later, 8)])
+found("  With the first one during the learning", one + another, learning=DAY)
+for days in 0, 1:
+    # It is known that this one does it. Another one may not.
+    what = "  With the first one in the suppressions, and %d days of learning" % days
+    found(what, one + another, learning=days * DAY, suppressed=lambda source, server: source == "10.1.0.0")
+both = [x for i in (0, 1) for x in at([t - 600 for t in beacon], source="10.1.0.%d" % i)]
+after = at([t + 5 * HOUR for t in beacon], OTHER, "10.1.0.1")
+found("  Two are found at the same time, and the second one begins with another server after that", visits + both + after)
+# The Notice of a host that already had one on that day has to wait. If another host turns up until then, that is reported.
+busy = one + at(every(300, 0, 5 * HOUR), OTHER, "10.1.0.0") + at([30 * HOUR])
+found("  With the first one reported for something else", list(busy))
+found("  And another one 6 hours later", busy + hosts(1, [t + 6 * HOUR for t in beacon], 8))
+uneven = visits + at(every(300, 5 * HOUR, 10 * HOUR, 0.2), source="10.1.0.0") + at(beacon, OTHER, "10.1.0.0")
+for n in 1, 50:
+    learn.SHOWN = n
+    found("  With the first one among others, if a Notice lists %d of them" % n, uneven + another)
+many = hosts(6, [4 * DAY, 4 * DAY + 1])
+for days in 0, 1:
+    what = "  Both, but only then there are many, and %d days of learning" % days
+    found(what, hosts(1, beacon) + many + hosts(2, later), learning=days * DAY)
+first = hosts(1, beacon + later)
+found("  The first one is learned, and then there are many", first + many + hosts(1, [t + DAY for t in later], 8), learning=6 * DAY)
+NEXT = "8.8.1.99", "443", "tcp"
+found("  Another one to a server next to it", one + at(later, NEXT, "10.1.0.8"))
+found("  Which many contact, too", one + [(*x[:3], NEXT) for x in hosts(4, [DAY, DAY + 1])] + at(later, NEXT, "10.1.0.8"))
 for days in 20, 40:
-    visits = [x for i in range(4) for t in (0, 1) for x in at([t], source="10.1.0.%d" % i)]
-    found("From 4 hosts, and %d days later" % days, visits + at(every(300, days * DAY, days * DAY + 5 * HOUR)))
+    alone = [x for day in range(1, days, 5) for x in at([day * DAY, day * DAY + 1])]
+    found("  Another one after %d days without many" % days, one + alone + hosts(1, [t + days * DAY for t in beacon], 8))
+often = [x for day in range(10, 60, 10) for x in hosts(4, [day * DAY, day * DAY + 1])]
+found("  After 60 days with many every 10 days", one + often + hosts(1, [t + 60 * DAY for t in beacon], 8))
+usual = [x for i in range(10, 30) for x in at(randomly(600, 0, DAY), source="10.1.0.%d" % i)]
+found("  Among 20 that contact it at random times", usual + hosts(1, beacon))
 for what, address in ("Temporary", "2003:0:0:%d:a1b2:c3d4:e5f6:%d"), ("Assigned", "2003:0:0:%d::%d"):
     days = [x for day in range(3) for x in at(every(300, day * DAY, day * DAY + 5 * HOUR), source=address % (1, day))]
     found(what + " addresses", days + at(every(300, 2 * DAY, 2 * DAY + 5 * HOUR), source=address % (2, 1)))
@@ -123,6 +172,11 @@ for when in 0, DAY:
     beacons.add(BEGIN + when + 5 * HOUR, BEGIN + when + 5 * HOUR, "10.1.0.1", WEB, "C1")
     beacons.look(learning=False)
     print("Hours later:", len(beacons.series), "of", len(beacons.servers), "hosts")
+beacons = learn.Beacons(max_series=20)
+for end, start, source, server in sorted(hosts(15, [0, 1]) + at([1000, 1001], OTHER)):
+    beacons.add(BEGIN + end, BEGIN + start, source, server, "C1")
+rooms = [sum(server == x for _, server in beacons.series) for x in (WEB, OTHER)]
+print("Room for the 15 hosts of one server: %d, and for the one of another server: %d" % tuple(rooms))
 
 print("Days of learning:", found("On three days of 20", at([0, HOUR, 10 * DAY, 20 * DAY]), others=False).days)
 print("Days of learning:", found("After a break of 40", at([0, 40 * DAY]), others=False).days)

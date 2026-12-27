@@ -218,8 +218,9 @@ WantedBy=multi-user.target
 * **Beacons** are reported after three hours and at least 12 contacts, even if each gap is up to
   50 % shorter or longer than the period. Contacts without a pause of more than two minutes for three
   hours are reported as well. DNS and NTP are not, and neither is what was already regular while the
-  program learned. They come on top of the 10 a day. A host gets one Notice a day for all of its
-  beacons, and there are no more than 50 in all before the rest is listed, too.
+  program learned. If four or more hosts contact a server on the same day, one Notice stands for all
+  of them, and says so. Beacons come on top of the 10 a day. A host gets one Notice a day for all of
+  its beacons, and there are no more than 50 in all before the rest is listed, too.
 * **Cost:** little. With 5,000 active hosts in the logs of four Zeek processes, an interval of five
   minutes takes a second and 270 MB of memory (avg 54 kB per host). With 20,000 hosts, it is 5 to 6 s
   and 730 MB (avg 37 kB). A million connections take 5 to 12 s in Zeek's own format and 12 to 18 s as
@@ -244,10 +245,12 @@ WantedBy=multi-user.target
   who connect to it.
 * **Rare contacts:** those more than four hours apart, or more than an hour and a half if the
   computer is off at night.
-* **Servers that many contact:** once four hosts contact a server on the same day, the program does not
-  look for beacons to it for 35 days. That also goes for malware on four hosts with the same server.
+* **Who else has a beacon to a server that many contact:** the one Notice names the first host only.
+  Look in `conn.log` for the others. If one of them already did that while the program learned, as
+  with the cloud service of an antivirus program, malware that uses the same service is not reported.
 * **Servers next to known ones:** if a host has a beacon to a server, another one in the same /24
-  (IPv6: /64) and on the same port is not new, and neither is another UDP port of the same server.
+  (IPv6: /64) and on the same port is not new, and neither is another UDP port of the same server. If
+  many hosts contact both, one Notice stands for both.
 * **Whoever is not a host** to the program: addresses that never open a connection, and for ports and
   beacons also those that are not in `Site::local_nets`. If you monitor other networks, add them there.
 * **The host behind an address:** if another device gets the address, it also gets its past. IPv6

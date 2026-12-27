@@ -72,7 +72,7 @@ And when that is saved: True True []
 One log that cannot be written does not stop the other one: rows, Notices, False
 The clock is a year ahead, and then right again after another start:
   day 377: hosts: 6, last seen on day 376, days: 1, until day 377.0
-    beacons: 16, last found on day 377.0, days: 2, until day 377.0
+    beacons: 25, last found on day 377.0, days: 2, until day 377.0
     habits from parts: hosts: 6, days: 1, until day 377.0
     habits from conn: hosts: 5, days: 1, until day 377.0
     Notices: 6, the last one on day 375.0
@@ -83,7 +83,7 @@ netbase-learn: The clock was wrong when the last logs were written.
     habits from conn: hosts: 5, days: 1, until day 10.0
     Notices: 6, the last one on day 375.0
   day 24: hosts: 6, last seen on day 23, days: 14, until day 24.0
-    beacons: 15, last found on day 24.0, days: 15, until day 24.0
+    beacons: 23, last found on day 24.0, days: 15, until day 24.0
     habits from parts: hosts: 6, days: 14, until day 24.0
     habits from conn: hosts: 5, days: 14, until day 24.0
     Notices: 22, the last one on day 23.1

@@ -62,7 +62,7 @@ beacon(HOUR, 600, 0.1, 5, ("8.8.3.10", 443), last=30 * HOUR)
 beacon(30 * HOUR, 600, 0.1, 5, ("8.8.3.11", 443))
 # In the suppressions
 beacon(28 * HOUR, 300, 0.1, 6, ("8.8.3.99", 5000))
-# Too many hosts do that
+# One of these is enough
 for host in range(10, 15):
     beacon(28 * HOUR + 60 * host, 900, 0.1, host, ("8.8.3.200", 443))
 # Regular by nature

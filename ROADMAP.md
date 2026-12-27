@@ -194,8 +194,9 @@ first part is about rows that can be merged.
   - *Peer groups:* a new host starts with the means of the hosts with the same labels. At first, it
     also has to exceed what these exceed at times. That fades out during 35 days.
   - *Beacons:* contacts with the same external server and port for three hours, with half of the
-    gaps within 35 % of the usual one, or never more than two minutes apart. Neither servers with more
-    than three clients nor what was regular before.
+    gaps within 35 % of the usual one, or never more than two minutes apart. What was regular before is
+    left out. If four or more hosts contact a server on one day, one of them is reported for all. To
+    leave out such servers would be simpler, but then a few packets with faked senders hide a beacon.
 - ✅ **35 days** are what the program remembers. What happens once a month is not unusual.
 - ✅ **flow.zeek**: a few packets with odd sequence numbers no longer count as many GB. A part of a
   connection that the sensor leaves out on purpose still counts.

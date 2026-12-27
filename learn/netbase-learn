@@ -77,6 +77,7 @@ TWICE = math.log10(2)  # the least by which something has to exceed what there w
 RARE = 1  # what is new has to be something that is expected less than once in ten days
 EPHEMERAL = 32768  # from this port on, a program gets one of them if it does not care which
 WIREGUARD = 51820  # the only one of these for UDP that says something: a tunnel
+SHOWN = 50  # how many things a Notice lists
 AHEAD = 3600  # seconds a log can be ahead of the clock
 LARGEST = 1 << 53  # no number in the logs is as large as that, unless it is damaged
 
@@ -773,6 +774,7 @@ class Seen:
 
     SIZE = 1 << 24
     MANY = 4  # hosts
+    MOST = 255  # hosts, there is no telling if there are more
 
     def __init__(self):
         # The places of the servers depend on it. Who knew it could choose a server with the place of one that
@@ -803,7 +805,7 @@ class Seen:
         self.pairs[0][pair] = 1
         self.n += 1
         i = self.place(server)
-        self.hosts[0][i] = min(self.hosts[0][i] + 1, 255)
+        self.hosts[0][i] = min(self.hosts[0][i] + 1, self.MOST)
         if self.hosts[0][i] >= self.MANY:
             self.popular[i] = DAYS
         return bool(self.pairs[1][pair])
@@ -836,7 +838,10 @@ class Contacts:
 
 
 class Beacons:
-    """Finds hosts that begin to contact an external server at regular intervals, or all the time."""
+    """Finds hosts that begin to contact an external server at regular intervals, or all the time.
+
+    If many hosts contact the server, one of them is reported for all. It is not left out just because
+    of the others: they can have the same malware, or the packets with their addresses are not theirs."""
 
     CONTACTS = 12  # the least it takes
     LASTS = 3 * 3600  # seconds the contacts have to go on for, not counting pauses
@@ -868,12 +873,12 @@ class Beacons:
             self.began = self.now
             self.days += 1
         # Most servers are only contacted once, and most of the others by many hosts.
-        if not self.seen.before(source, server, self.now) or self.seen.is_popular(server):
+        if not self.seen.before(source, server, self.now) or self.is_common(server):
             return
         key = source, server
         contacts = self.series.get(key)
         if contacts is None:
-            if not is_host(server[0]) or not self.has_room(source):
+            if not is_host(server[0]) or not self.has_room(source, server):
                 return
             self.servers[source] += 1
             contacts = self.series[key] = Contacts(start)
@@ -893,9 +898,26 @@ class Beacons:
         if len(contacts.times) > self.KEEP:
             del contacts.times[0]
 
-    def has_room(self, source):
-        if len(self.series) >= self.max_series:
-            warn("Hosts contact more than %d servers again and again. The others are left out." % self.max_series)
+    def is_common(self, server):
+        """Whether many hosts contact the server, and somebody is known to do that regularly."""
+        anybody = self.anybody(server)
+        if anybody not in self.known or not self.seen.is_popular(server):
+            return False
+        self.known[anybody] = self.now
+        return True
+
+    @staticmethod
+    def anybody(server):
+        address, port, protocol = server
+        return "", network(address), port, protocol
+
+    def has_room(self, source, server):
+        # In a large network, there can be many hosts for each popular server until the first one is found.
+        is_popular = self.seen.is_popular(server)
+        room = self.max_series // 2 if is_popular else self.max_series
+        if len(self.series) >= room:
+            others = "Those that many contact" if is_popular else "The others"
+            warn("Hosts contact more than %d servers again and again. %s are left out." % (room, others))
             return False
         if self.servers[source] >= self.max_series // 10:
             # A scan must not use up the room for all others.
@@ -908,7 +930,7 @@ class Beacons:
         self.looked = self.now
         for key, contacts in list(self.series.items()):
             source, server = key
-            if not self.seen.is_popular(server):
+            if not self.is_common(server):
                 found = contacts.uid and self.find(contacts)
                 if found:
                     address, port, protocol = server
@@ -917,10 +939,12 @@ class Beacons:
                     if protocol == "udp":
                         # Some devices contact the same server on another port every time.
                         known.append((host, address, protocol))
-                    new = not any(key in self.known for key in known)
+                    if not suppressed(source, server):
+                        if not learning and not any(key in self.known for key in known):
+                            self.news.setdefault(source, []).append((server, contacts.uid, *found))
+                        if learning and self.seen.is_popular(server):
+                            known.append(self.anybody(server))
                     self.known.update(dict.fromkeys(known, self.now))
-                    if new and not learning and not suppressed(source, server):
-                        self.news.setdefault(source, []).append((server, contacts.uid, *found))
                 contacts.uid = None
                 # Pauses happen, such as nights and weekends.
                 if self.now - contacts.last <= (3 * 86400 if len(contacts.times) > 5 else 4 * 3600):
@@ -931,10 +955,18 @@ class Beacons:
             for key in [key for key, at in past.items() if self.now - at >= days * 86400]:
                 del past[key]
         self.servers = +self.servers
+        news = []
         # A host that is full of them, such as one in a peer-to-peer network, is reported once a day.
-        sources = [source for source in self.news if source not in self.told]
-        self.told.update(dict.fromkeys(sources, self.now))
-        return [(source, self.news.pop(source)) for source in sources]
+        for source in [source for source in self.news if source not in self.told]:
+            # By now, another host may stand for all that contact one of these servers.
+            found = [x for x in self.news.pop(source) if not self.is_common(x[0])]
+            if found:
+                found.sort(key=lambda x: (not x[2], x[3]))
+                popular = [server for server, *_ in found[:SHOWN] if self.seen.is_popular(server)]
+                self.known.update(dict.fromkeys(map(self.anybody, popular), self.now))
+                self.told[source] = self.now
+                news.append((source, found))
+        return news
 
     def find(self, contacts):
         """The usual gap between the contacts, how much the gaps differ from it, and for how long this
@@ -1652,7 +1684,7 @@ class Notices:
     def write(self, at, note, source, message, sub, again=False, **more):
         """The list *sub* has what it is about, like the entries of the file with the suppressions. *again*
         says whether there can be more than one about that, at different times."""
-        notice = {"ts": at, "note": "Netbase::" + note, "msg": message, "sub": ", ".join(sub[:50]), "src": source, **more}
+        notice = {"ts": at, "note": "Netbase::" + note, "msg": message, "sub": ", ".join(sub[:SHOWN]), "src": source, **more}
         notice.update({"peer_descr": "netbase-learn", "actions": ["Notice::ACTION_LOG"], "suppress_for": 0.0})
         # The order can be another one after a crash.
         self.output.write([notice], " ".join([note, source, str(at if again else ""), *sorted(sub)]))
@@ -1714,7 +1746,6 @@ class Notices:
         self.write(at, note, hosts[0], message, hosts, again=True)
 
     def beacon(self, at, source, found, seen):
-        found.sort(key=lambda x: (not x[2], x[3]))
         server, uid, gap, spread, lasted = found[0]
         address, port, protocol = server
         message = "%s contacts %s port %s/%s " % (source, address, port, protocol)
@@ -1725,9 +1756,15 @@ class Notices:
         else:
             message += "all the time, for %.1f hours so far without a pause of more than 2 minutes." % (lasted / 3600)
         others = max(0, seen.sources(server) - 1)
-        message += " %s." % ("1 other host contacts it" if others == 1 else "%s other hosts contact it" % (others or "No"))
+        if others == 1:
+            message += " 1 other host contacts it."
+        else:
+            message += " %s%s other hosts contact it." % ("At least " if others >= seen.MOST - 1 else "", others or "No")
         if len(found) > 1:
-            message += " And so it does with %d more." % (len(found) - 1)
+            message += " This host does the same with %d more." % (len(found) - 1)
+        if any(seen.is_popular(x[0]) for x in found[:SHOWN]):
+            which = "this server" if len(found) == 1 else "those that many hosts contact"
+            message += " There will be no more Notices about %s." % which
         sub = ["beacon=%s:%s/%s" % x[0] for x in found]
         self.write(at, "Beacon", source, message, sub, dst=address, p=int(port), proto=protocol, uid=uid)
 
