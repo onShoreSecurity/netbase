@@ -775,7 +775,7 @@ class Seen:
     """Roughly, who contacted whom in the last day or two, and which servers many hosts contact, in
     no more than 80 MB."""
 
-    SIZE = 1 << 24
+    SIZE = 1 << 24  # bytes of each table: one for every server, or eight pairs of host and server
     MANY = 4  # hosts
     MOST = 255  # hosts, there is no telling if there are more
 
@@ -797,21 +797,22 @@ class Seen:
             passed = int(now - self.day) // 86400
             self.popular = self.popular.translate(bytes(max(0, i - passed) for i in range(256)))
             self.day = now
-        if self.n > self.SIZE // 10 or now - self.began >= 86400:
+        if self.n > self.SIZE // 5 or now - self.began >= 86400:
             self.pairs = [bytearray(self.SIZE), self.pairs[0]]
             self.hosts = [bytearray(self.SIZE), self.hosts[0]]
             self.n, self.began = 0, now
         # This is no secret, because nobody has anything from two pairs with the same place.
-        pair = zlib.crc32(" ".join((source, *server)).encode()) % self.SIZE
-        if self.pairs[0][pair]:
+        pair = zlib.crc32(" ".join((source, *server)).encode()) % (8 * self.SIZE)
+        byte, bit = pair >> 3, 1 << (pair & 7)
+        if self.pairs[0][byte] & bit:
             return True
-        self.pairs[0][pair] = 1
+        self.pairs[0][byte] |= bit
         self.n += 1
         i = self.place(server)
         self.hosts[0][i] = min(self.hosts[0][i] + 1, self.MOST)
         if self.hosts[0][i] >= self.MANY:
             self.popular[i] = DAYS
-        return bool(self.pairs[1][pair])
+        return bool(self.pairs[1][byte] & bit)
 
     def sources(self, server):
         """How many hosts contacted the server."""
@@ -1273,7 +1274,7 @@ def seconds(text):
 class State:
     """Keeps what was learned in an SQLite database, for the next start."""
 
-    VERSION = 3  # to be changed with the tables, or with what they mean
+    VERSION = 4  # to be changed with the tables, or with what they mean
     TABLES = {
         "about": "key PRIMARY KEY, value",
         "logs": "kind, path, inode, at, last, columns, PRIMARY KEY (kind, path)",

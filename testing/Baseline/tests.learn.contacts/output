@@ -115,5 +115,5 @@ Day 40: of 0 hosts, popular: False
 Servers with the same place, for 100 keys: 0. Different places: 100
 Different keys: 3
 Of 300 hosts: 255
-After a scan of 100 servers: 96 and 0 pairs
-After a scan of 300 servers: 90 and 101 pairs
+After a scan of 100 servers: 101 and 0 pairs. Taken for known ones: 0
+After a scan of 300 servers: 99 and 201 pairs. Taken for known ones: 4

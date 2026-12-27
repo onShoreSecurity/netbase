@@ -240,7 +240,9 @@ print("Of 300 hosts:", seen.sources(WEB))
 seen = learn.Seen()
 seen.SIZE = 1000
 seen.before("10.1.0.1", WEB, 0)
+again = 0
 for i in range(300):
-    seen.before("10.1.0.1", ("8.8.%d.%d" % divmod(i, 256), "443", "tcp"), 0)
+    again += seen.before("10.1.0.1", ("8.8.%d.%d" % divmod(i, 256), "443", "tcp"), 0)
     if i in (99, 299):
-        print("After a scan of %d servers:" % (i + 1), sum(map(bool, seen.pairs[0])), "and", sum(map(bool, seen.pairs[1])), "pairs")
+        n, before = (sum(bin(byte).count("1") for byte in pairs) for pairs in seen.pairs)
+        print("After a scan of %d servers: %d and %d pairs. Taken for known ones: %d" % (i + 1, n, before, again))

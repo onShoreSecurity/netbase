@@ -261,6 +261,10 @@ WantedBy=multi-user.target
   host only gets a place there if it has fewer than 1,000. A million packets from 255 internal
   addresses, real or not, can take all of the room for four hours. The program warns on each day on
   which a pair does not get a place.
+* **Beacons behind very many other contacts:** if there are more than 3.4 million new pairs of a host
+  and a server between two contacts, the second one counts as the first. For a beacon every four hours,
+  that takes 230 new pairs a second, and for one every five minutes 11,000. A fast scan of the Internet
+  from your network can do that.
 * **Servers next to known ones:** if a host has a beacon to a server, another one in the same /24
   (IPv6: /64) and on the same port is not new, and neither is another UDP port of the same server. If
   many hosts contact both, one Notice stands for both.

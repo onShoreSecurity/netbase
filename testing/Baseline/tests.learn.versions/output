@@ -6,11 +6,13 @@ netbase-learn: state.db is from an earlier version of the program. It is now sta
 netbase-learn: state.db is from an earlier version of the program. It is now state.db.v1, and learning starts over.
 netbase-learn: state.db is from an earlier version of the program. It is now state.db.v2+, and learning starts over.
 netbase-learn: state.db is from an earlier version of the program. It is now state.db.v2++, and learning starts over.
+netbase-learn: state.db is from an earlier version of the program. It is now state.db.v3, and learning starts over.
   state.db of this version knows:
   state.db.v1 of version 1 knows: less
   state.db.v2 of version 2 knows: something a little
   state.db.v2+ of version 2 knows: more
   state.db.v2++ of version 2 knows: most
+  state.db.v3 of version 3 knows: even more
 Killed while it was saving:
   Files: killed.db killed.db-journal
 netbase-learn: killed.db is from an earlier version of the program. It is now killed.db.v2, and learning starts over.
