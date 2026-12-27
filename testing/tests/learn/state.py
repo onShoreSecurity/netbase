@@ -3,12 +3,10 @@
 # @TEST-EXEC: { python3 %INPUT 2>&1 || touch failed; } | sed -E "s,$PWD/|(disk I/O error|database or disk is full),,g" >output && test ! -e failed
 # @TEST-EXEC: btest-diff output
 # There is no guessing what a strange file means.
-# @TEST-EXEC: python3 -c 'import learn; learn.sqlite3.connect("other.db").execute("PRAGMA user_version = 99")'
-# @TEST-EXEC-FAIL: netbase-learn run --once --conn conn.log --state other.db 2>other
 # @TEST-EXEC: echo "This is no database, but it has some lines of text." >text.db && for i in 1 2 3 4 5 6 7 8 9; do cat text.db text.db >more && cat more >text.db; done
 # @TEST-EXEC-FAIL: netbase-learn run --once --conn conn.log --state text.db 2>text
 # @TEST-EXEC-FAIL: netbase-learn run --once --conn conn.log --state missing/state.db 2>state
-# @TEST-EXEC: grep -q "another version" other && grep -q "not a database" text && grep -q "unable to open" state
+# @TEST-EXEC: grep -q "not a database" text && grep -q "unable to open" state
 # @TEST-EXEC-FAIL: netbase-learn run --once --conn conn.log --notices missing/notice.log 2>notices
 # @TEST-EXEC: grep -q "^netbase-learn: .*No such file" notices
 

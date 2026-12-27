@@ -1222,7 +1222,7 @@ def seconds(text):
 class State:
     """Keeps what was learned in an SQLite database, for the next start."""
 
-    VERSION = 2  # to be changed with the tables
+    VERSION = 3  # to be changed with the tables, or with what they mean
     TABLES = {
         "about": "key PRIMARY KEY, value",
         "logs": "kind, path, inode, at, last, columns, PRIMARY KEY (kind, path)",
@@ -1245,13 +1245,10 @@ class State:
 
     def __init__(self, path):
         self.path = path
-        self.db = sqlite3.connect(path, isolation_level=None)
-        # A second program must not use it at the same time.
-        self.db.execute("PRAGMA locking_mode = EXCLUSIVE")
-        self.db.execute("BEGIN IMMEDIATE")
-        version = self.db.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (0, self.VERSION):
-            raise sqlite3.DatabaseError("it is from another version of the program")
+        version = self.open()
+        if 0 < version < self.VERSION:
+            self.set_aside(version)
+            version = self.open()
         if not version:
             for name, columns in self.TABLES.items():
                 self.db.execute("CREATE TABLE %s (%s)" % (name, columns))
@@ -1261,6 +1258,30 @@ class State:
         # What was written since the last time that all this was saved. After a crash, it has to be
         # learned again, but not written again.
         self.before = {what for what, in self.rows("written")}
+
+    def open(self):
+        """The version of what is there, or 0 if there is nothing yet. Begins a transaction."""
+        self.db = sqlite3.connect(self.path, isolation_level=None)
+        # A second program must not use it at the same time.
+        self.db.execute("PRAGMA locking_mode = EXCLUSIVE")
+        self.db.execute("BEGIN IMMEDIATE")
+        version = self.db.execute("PRAGMA user_version").fetchone()[0]
+        tables = {name for name, in self.db.execute("SELECT name FROM sqlite_master")}
+        if tables and not tables.issuperset(["about", "logs", "seen"]):
+            raise sqlite3.DatabaseError("it is the database of another program")
+        if version > self.VERSION:
+            raise sqlite3.DatabaseError("it is from a later version of the program")
+        return version
+
+    def set_aside(self, version):
+        """Keeps what an earlier version learned, for those who go back to it. If the program only
+        refused it, nothing would be detected until somebody looks why."""
+        self.db.close()
+        path = "%s.v%d" % (self.path, version)
+        while os.path.exists(path):
+            path += "+"
+        os.rename(self.path, path)
+        warn("%s is from an earlier version of the program. It is now %s, and learning starts over." % (self.path, path))
 
     def rows(self, table):
         return self.db.execute("SELECT * FROM " + table)

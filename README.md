@@ -163,6 +163,11 @@ WantedBy=multi-user.target
   be there twice. A Notice about new things can come again with more of them in it. Without `--state`,
   learning starts over each time. If Zeek has started a new log since then, the program finds the old
   one by itself, but only in the same directory and if it is not compressed yet.
+* An update can change what the state consists of. The program then renames the old file, to
+  `state.db.v2` for example, warns about that, and starts over: there are no Notices for 14 days, and
+  the rows from Zeek's current logs are written a second time. It does not take that long for ports
+  and beacons if the program can [learn from old logs](#how-well-it-does-on-your-network). To go back to
+  the earlier version, give the file its name back.
 * Hours and weekends are those of the time zone of the machine. If the network is somewhere else,
   add `Environment=TZ=America/Chicago`, for example, to the service.
 * The program has room for 20,000 hosts (`--max-hosts`). Addresses that only answer get no more than
@@ -312,6 +317,19 @@ netbase-learn run --once --notices-per-day 3 --conn 1.log --conn 2.log
 
 Here, new ports get all the Notices that are wanted. On the sensor, they share them with everything that
 is not in `conn.log`, so a small number such as 3 comes closer to what you would get there.
+
+The service can go on with what the program learned from these logs, on a new sensor as well as after an
+update. It then reports new ports and beacons from the first day on, and everything else after 14 days,
+or at once if you also have old `netbase_parts.log` files (`--parts`). Start the service once, so that its
+directories are there, and put the logs where its account can read them. Then:
+
+```
+systemctl stop netbase-learn
+rm /var/lib/netbase-learn/state.db
+runuser -u zeek -- netbase-learn run --once --state /var/lib/netbase-learn/state.db \
+    --conn 1.log --conn 2.log
+systemctl start netbase-learn
+```
 
 # Deployment
 
