@@ -139,24 +139,24 @@ What changed against the plan, and why:
 ### What it finds
 
 - **Devices in a smart home:** the [IoT traces of UNSW](https://iotanalytics.unsw.edu.au/iottraces.html)
-  have 20 days of a network with 37 devices and computers. After a week of learning, 1,222 values were
+  have 20 days of a network with 37 devices and computers. After a week of learning, 1,221 values were
   new to a host in 13 days (avg 33 per host, 37 hosts; median 3, 27 had any). With 10 Notices a day
-  wanted, there were 10.2 a day: 122 about new things and 12 about volumes. 37 of these 134 came on one
+  wanted, there were 10.1 a day: 121 about new things and 12 about volumes. 36 of these 133 came on one
   day, and 17 of these were about a PC that somebody began to use after eleven quiet days. We also asked
   at random moments whether the program would report a random host if it now did one of these things for
   the first time:
 
   | New to a host | 2 Notices a day wanted | 5 | 10 |
   |---|---|---|---|
-  | External port 4444/tcp, which nobody uses | 96 % | 99 % | 99 % |
-  | External port 22/tcp | 56 % | 99 % | 99 % |
-  | External UDP port from 32768 up | 15 % | 95 % | 96 % |
+  | External port 4444/tcp, which nobody uses | 97 % | 99 % | 99 % |
+  | External port 22/tcp | 66 % | 99 % | 99 % |
+  | External UDP port from 32768 up | 19 % | 95 % | 95 % |
   | Internal port 3389/tcp | 85 % | 97 % | 99 % |
   | Internal port 22/tcp | 51 % | 93 % | 99 % |
   | Country that no other host contacts | 75 % | 91 % | 96 % |
-  | ASN that no other host contacts | 49 % | 71 % | 83 % |
+  | ASN that no other host contacts | 49 % | 68 % | 83 % |
   | Software that no other host has | 67 % | 88 % | 99 % |
-  | Notices a day about volumes and new things | 3.7 | 6.1 | 10.2 |
+  | Notices a day about volumes and new things | 3.7 | 6.0 | 10.1 |
 
 - **An attack on a company:** the [AIT Netflow Data Set](https://zenodo.org/records/13168643)
   (CC BY 4.0) has eight simulated networks with 3 to 23 hosts, and 4 to 6 days of each. Somebody gets
@@ -167,12 +167,17 @@ What changed against the plan, and why:
   one of the hosts. With two Notices a day wanted, it is the same. With one, the reverse shell is
   missing in three.
 - **A network full of peer-to-peer:** in the capture of a university network in
-  [CTU-13](https://mcfp.felk.cvut.cz/publicDatasets/CTU-13-Dataset/), 82,778 values were new to a host in
-  2.4 days, after the first day (avg 241 per host, 343 hosts; median 1, 280 had any, one of them 63,517).
+  [CTU-13](https://mcfp.felk.cvut.cz/publicDatasets/CTU-13-Dataset/), 82,784 values were new to a host in
+  2.4 days, after the first day (avg 241 per host, 343 hosts; median 1, 280 had any, one of them 63,516).
   47 Notices were about that. If one of these hosts now contacted 4444/tcp for the first time, the
   program would report it in one of four cases. With 22/tcp and 3389/tcp, which a few others use, it
   would hardly ever do that. It has to know a host for longer than three days to tell that it is a
   quiet one.
+- **Hosts that have just turned up:** in a simulated network with 400 hosts and 10 Notices a day, we let
+  such a host use a port that nobody else uses. In its first week, that was never reported, after two
+  weeks in 17 of 32 cases, and after four weeks always. With a tenth of the new things in the network, it
+  was 12 of 32 cases after one week, and always after two. This is what
+  [step 3](#3-peer-groups-for-first-seen-values-) is for.
 
 ## Phase 4: Learning on the sensor ✅
 
@@ -252,10 +257,11 @@ right answers that no average knows: see [step 5](#5-learning-from-the-analysts-
   same servers again and again for hours are found, 3.5 to 6 hours after their first contact. The
   others keep a connection open or hardly come back, or the capture is too short.
 - **Beacons in ordinary traffic:** one of these captures is from a university network. With a day of
-  learning, there were 22 Notices in the next 43 hours (avg 0.12 per host, 178 hosts; 15 of these had
-  one or two, the others none). In 17 of them the contacts were an hour or more apart, for which a day
-  of learning is not enough. Without learning, both smart home devices in IoT-23 that we tried and that
-  have no malware were reported. They contact a server every hour and every 26 minutes.
+  learning, there were 24 Notices in the next 43 hours (avg 0.13 per host, 178 hosts; 17 of these had
+  one or two, the others none). Three of them stand for all hosts that contact the same server. In 19 of
+  them the contacts were an hour or more apart, for which a day of learning is not enough. Without
+  learning, both smart home devices in IoT-23 that we tried and that have no malware were reported.
+  They contact a server every hour and every 26 minutes.
   In the smart home of Phase 3, there were 20 in 13 days after a week of learning (avg 1.5 a day). Five
   of these were about one device, whose cloud service has another address every few days.
 - **Simulated beacons** with 5 % of the contacts missing, found within a day. Up to 15 minutes, that
@@ -323,9 +329,12 @@ conflict, and a row and a Notice of the same host can be found through the same 
 
 `netbase-learn` compares the numbers of a new host with those of the hosts with the same labels. For
 what is new, it goes by all hosts instead. A port that all domain controllers use is no surprise if
-the next one uses it, but it is if a printer does.
+the next one uses it, but it is if a printer does. And how often a new host has something new, it only
+learns from this host itself, which takes weeks. What other hosts did in their first days would tell that
+sooner.
 
-**Done when:** a test shows both of these.
+**Done when:** a test shows both of these, and most ports that nobody else uses are reported if a host
+that turned up the day before uses them.
 
 ### 4. TLS fingerprints 🔜
 

@@ -224,7 +224,7 @@ WantedBy=multi-user.target
   its beacons, and there are no more than 50 in all before the rest is listed, too.
 * **Cost:** little. With 5,000 active hosts in the logs of four Zeek processes, an interval of five
   minutes takes a second and 270 MB of memory (avg 54 kB per host). With 20,000 hosts, it is 5 to 6 s
-  and 730 MB (avg 37 kB). A million connections take 5 to 12 s in Zeek's own format and 12 to 18 s as
+  and 730 MB (avg 37 kB). A million connections take 6 to 12 s in Zeek's own format and 11 to 18 s as
   JSON. Every server that a host contacts again and again takes 1 to 4 kB more, and every port, ASN,
   country or software that it used in the last 35 days takes 130 bytes. In the file with the state, a
   host has 8 kB.
@@ -232,6 +232,10 @@ WantedBy=multi-user.target
 ## What it cannot see
 
 * **What was there before:** a host that already did it during the 14 days of learning.
+* **New things of a host that has just turned up:** everything it does is new, so one more port is no
+  surprise. In a simulated network with 400 hosts, a port that nobody else used was never reported in
+  the first week of a host, in half of all cases after two weeks, and always after four. With a tenth
+  of the new things in that network, it was always reported after two. Beacons do not depend on that.
 * **Connections that stay open,** because Zeek only logs them when they are over. A shell that stays
   open for days turns up as a new port after that. It is a single contact and no beacon, but it
   counts in `long_conns`.
