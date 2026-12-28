@@ -258,6 +258,9 @@ WantedBy=multi-user.target
   who connect to it.
 * **Rare contacts:** those more than four hours apart, or more than an hour and a half if the
   computer is off at night.
+* **Beacons that use another server or port each time:** a beacon has to come back to the same address,
+  port and protocol. Another port each time turns up as new ports, with the limits above, and another
+  address only if it brings a new ASN, a new country or an unusual volume.
 * **Who else has a beacon to a server that many contact:** the one Notice names the first host only.
   Look in `conn.log` for the others. If one of them already did that while the program learned, as
   with the cloud service of an antivirus program, malware that uses the same service is not reported.
@@ -275,6 +278,10 @@ WantedBy=multi-user.target
   from your network can do that. Contacts of pairs that are not new also hide a beacon if there are more
   than 500,000 of them, real or not, for each of its own. For one every ten minutes, that is 800 a second,
   and no less for one that comes more often.
+* **Beacons among many made-up ones:** the hourly Notices list 50 hosts each, in the order in which their
+  beacons were found. If somebody makes up beacons of 12,000 false internal addresses, which takes 19
+  packets a second for three and a half hours, a real one that begins meanwhile is only named ten days
+  later. The Notices say how many hosts follow.
 * **Servers next to known ones:** if a host has a beacon to a server, another one in the same /24
   (IPv6: /64) and on the same port is not new, and neither is another UDP port of the same server. If
   many hosts contact both, one Notice stands for both.
