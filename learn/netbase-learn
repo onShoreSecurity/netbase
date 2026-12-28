@@ -867,6 +867,7 @@ class Beacons:
     SPREAD = 0.35  # half of the gaps differ from the usual one by less than this part of it
     FEW = 36  # with fewer gaps than that, it has to be two of three
     PAUSE = 120  # seconds: a server is contacted all the time if there is never more in between
+    LONG = 600  # seconds after which that counts as another contact, see make_room()
     KEEP = 360  # how many contacts with a server are remembered
 
     def __init__(self, max_series=500000):
@@ -904,7 +905,8 @@ class Beacons:
                 contacts.since = start
             if start - contacts.last >= self.JOIN[0]:
                 contacts.times.append(start)
-            if start // self.JOIN[1] > contacts.last // self.JOIN[1]:
+            before, now = contacts.last - contacts.since, start - contacts.since
+            if start - contacts.last >= self.JOIN[1] or now // self.LONG > before // self.LONG:
                 contacts.points += 1
             contacts.last = start
         else:
@@ -913,7 +915,7 @@ class Beacons:
             others = contacts.times[max(i - 1, 0) : i + 1]
             if all(abs(start - other) >= self.JOIN[0] for other in others):
                 contacts.times.insert(i, start)
-                contacts.points += all(start // self.JOIN[1] != other // self.JOIN[1] for other in others)
+                contacts.points += all(abs(start - other) >= self.JOIN[1] for other in others)
         contacts.uid, contacts.heard = uid, self.now
         if len(contacts.times) > self.KEEP:
             del contacts.times[0]
@@ -933,9 +935,11 @@ class Beacons:
 
     def make_room(self):
         """A tenth of the pairs has to go: at first those that are overdue, and then those with the fewest
-        points. That is one for each half of a minute with a contact. Those that come later begin with as many
-        as the last one that went. So nobody keeps a place without going on, and to hide a beacon, there have
-        to be as many contacts of others as there are places, for each of its own."""
+        points. That is one for each contact. Connections less than half a minute apart are a single one, or
+        else a beacon that makes several each time would be overdue soon after them. If they go on, they count
+        again after ten minutes. Those that come later begin with as many points as the last one that went. So
+        nobody keeps a place without going on, and to hide a beacon, there have to be as many contacts of
+        others as there are places, for each of its own. No packet is worth more than a point."""
 
         def rank(key):
             contacts = self.series[key]

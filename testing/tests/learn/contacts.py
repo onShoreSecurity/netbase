@@ -185,14 +185,14 @@ NOW = DAY
 
 def ago(first, last, step=1):
     """From so many minutes ago until so many minutes ago."""
-    return [NOW - minute * MINUTE for minute in range(first, last - 1, -step)]
+    return [NOW - (first - i * step) * MINUTE for i in range(round((first - last) / step) + 1)]
 
 
 def by_chance(n, first, last):
     return sorted(random.uniform(*ago(first, first) + ago(last, last)) for _ in range(n))
 
 
-print("There is room for 15 pairs. When others come, these have to go, one after the other:")
+print("There is room for 17 pairs. When others come, these have to go, one after the other:")
 kinds = {
     "6 times until 17 minutes ago": ago(42, 17, 5),
     "6 times until 16 minutes ago": ago(41, 16, 5),
@@ -200,9 +200,12 @@ kinds = {
     "Twice, 90 and 8 minutes ago": ago(90, 90) + ago(8, 8),
     "Twice, 60 and 9 minutes ago": ago(60, 60) + ago(9, 9),
     "8 times in half a minute": [NOW - 7 * MINUTE + i * 3.5 for i in range(8)],
+    "5 times in 40 seconds": [NOW - 10 * MINUTE - 20 + i * 10 for i in range(5)],
+    "Twice, 30 seconds apart": [NOW - 5 * MINUTE, NOW - 5 * MINUTE + 30],
+    "For 2 hours and a half, every 20 seconds": ago(160, 10, 1 / 3),
     "8 times, 3 connections each time": [at + i * 4 for at in ago(160, 20, 20) for i in range(3)],
-    "10 times, 3 connections each time that end in reverse order": [at + i * 4 for at in ago(181, 1, 20) for i in (2, 1, 0)],
-    "6 times, 2 connections each time that end in reverse order": [at + i * 40 for at in ago(101, 1, 20) for i in (1, 0)],
+    "10 times, 3 connections each time that end in reverse order": [at + 24 + i * 4 for at in ago(181, 1, 20) for i in (2, 1, 0)],
+    "6 times, 2 connections each time that end in reverse order": [at + i * 30 for at in ago(101, 1, 20) for i in (1, 0)],
     "11 times, for an hour each time": ago(110, 60, 5),
     "13 times until 2 hours ago, regular": ago(240, 120, 10),
     "13 times, regular, and then at random times until an hour ago": ago(420, 300, 10) + by_chance(30, 240, 60),
@@ -215,7 +218,7 @@ for kind, times in kinds.items():
     for i, start in enumerate(times):
         end = start + HOUR if "for an hour" in kind else times[i // n * n] + 5 + i % n if "reverse" in kind else start
         connections.append((end, start, kind, WEB))
-beacons = learn.Beacons(15)
+beacons = learn.Beacons(17)
 for end, start, source, server in sorted(connections):
     if end > NOW - 4 * HOUR and not beacons.looked:
         beacons.look(learning=False)
@@ -259,6 +262,9 @@ beacon = at(every(300, HOUR, 10 * HOUR))
 for n, each in (80, 1), (120, 1), (80, 2), (120, 2), (40, 3), (60, 3):
     what = "%d servers, the same each time" % n if each == 1 else "%d new servers, %d times each" % (n, each)
     found("  " + what, others(n, each) + beacon, places=100, notices=1)
+    if each == 2:
+        several = [(end + s, start + s, *x) for end, start, *x in beacon for s in range(-20, 30, 10)]
+        found("  The same, but the beacon makes 5 connections in 40 seconds each time", others(n, each) + several, places=100, notices=1)
 
 print("Days of learning:", found("On three days of 20", at([0, HOUR, 10 * DAY, 20 * DAY]), others=False).days)
 print("Days of learning:", found("After a break of 40", at([0, 40 * DAY]), others=False).days)

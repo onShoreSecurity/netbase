@@ -273,8 +273,8 @@ right answers that no average knows: see [step 5](#5-learning-from-the-analysts-
 
   | As if there were | Enough room | 20,000 hosts | 33,000 | 66,000 | 131,000 |
   |---|---|---|---|---|---|
-  | Hosts of the captures with a beacon | 85 | 83 | 82 | 75 | 58 |
-  | Added beacons that were found | 180 | 180 | 178 | 134 | 102 |
+  | Hosts of the captures with a beacon | 85 | 83 | 82 | 72 | 58 |
+  | Added beacons that were found | 180 | 180 | 178 | 132 | 100 |
 
   What is missing at 66,000 hosts are contacts an hour or more apart, and computers that are on for less
   than three hours a day.

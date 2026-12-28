@@ -265,7 +265,7 @@ WantedBy=multi-user.target
   that it contacts again and again. In a university network, there are 45 of them for each host, so that
   is enough for 11,000 hosts. If there are more, the pairs go first that had no contact for three times as
   long as usual, and then those with the fewest contacts. Beacons go on, so most of them stay. With the
-  hosts of that network and a sixth of the room that they need, the program still found the beacons of 75
+  hosts of that network and a sixth of the room that they need, the program still found the beacons of 72
   hosts instead of 85. The first ones to be missed have an hour or more between two contacts, or are from
   computers that are on for less than three hours a day. The program warns on each day on which a pair
   has to go.
@@ -273,7 +273,8 @@ WantedBy=multi-user.target
   and a server between two contacts, the second one counts as the first. For a beacon every four hours,
   that takes 230 new pairs a second, and for one every five minutes 11,000. A fast scan of the Internet
   from your network can do that. Contacts of pairs that are not new also hide a beacon if there are more
-  than 500,000 of them, real or not, for each of its own. For one every ten minutes, that is 800 a second.
+  than 500,000 of them, real or not, for each of its own. For one every ten minutes, that is 800 a second,
+  and no less for one that comes more often.
 * **Servers next to known ones:** if a host has a beacon to a server, another one in the same /24
   (IPv6: /64) and on the same port is not new, and neither is another UDP port of the same server. If
   many hosts contact both, one Notice stands for both.
