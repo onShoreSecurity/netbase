@@ -91,9 +91,9 @@ def beacons(at, *hosts, servers=1, lasted=4):
     beacons = learn.Beacons()
     beacons.now, seen = BEGIN + at, beacons.seen
     seen.sources, seen.is_popular = lambda _: hosts[0], lambda server: hosts[0] >= 254 and server == first
-    found = [(third, "C3", 60, 0, 3 * HOUR), (second, "C2", 700, 0.25, 5 * HOUR), (first, "C1", 0, 0, lasted * HOUR)]
-    beacons.news = {"10.1.0.%d" % host: found[-servers:] for host in hosts}
-    notices.beacons(beacons)
+    found = [(third, "C3", 60, 0, 3 * HOUR, 1), (second, "C2", 700, 0.25, 5 * HOUR, 3), (first, "C1", 0, 0, lasted * HOUR, 0)]
+    news = {"10.1.0.%d" % host: found[-servers:] for host in hosts}
+    notices.beacons(beacons, news, since=lambda source: 0)
 
 
 def show_all():
@@ -185,7 +185,7 @@ unusual(2 * HOUR + 300, 8, 9)
 show_all()
 
 
-def several(what, first, others, hours=(0, 1, 2, 24, 25), popular=(), suppressed=()):
+def several(what, first, others, hours=(0, 1, 2, 24, 25), popular=(), suppressed=(), since=lambda host: 0):
     """12 hosts begin to contact these servers at the same time. The first 5 get their own Notice. An hour
     later, something is in the suppressions."""
     print("%s:" % what)
@@ -193,18 +193,21 @@ def several(what, first, others, hours=(0, 1, 2, 24, 25), popular=(), suppressed
     beacons = learn.Beacons()
     beacons.seen.is_popular = lambda server: server[0] in popular
     for host in range(1, 13):
-        servers = [(server.replace("x", str(host)), "443", "tcp") for server in (first if host <= 5 else others)]
-        beacons.news["10.1.0.%d" % host] = [(server, "C1", 300, 0.02, 4 * HOUR) for server in servers]
+        for server in first if host <= 5 else others:
+            contacts = learn.Contacts(BEGIN)
+            contacts.times = learn.array("d", range(BEGIN - 4 * HOUR, BEGIN + 1, 300))
+            contacts.uid = "C1"
+            beacons.series["10.1.0.%d" % host, (server.replace("x", str(host)), "443", "tcp")] = contacts
     before = 0
     for hour in hours:
         beacons.now = BEGIN + hour * HOUR
-        beacons.look(learning=False)
         suppress(*suppressed if hour else ())
-        wait = notices.beacons(beacons)
+        news = beacons.look(learning=False, suppressed=notices.suppressed_beacon)
+        wait = notices.beacons(beacons, news, lambda source: since(int(source.split(".")[-1])))
         with open("beacons.log") as f:
             new = [json.loads(line) for line in f.readlines()[before:]]
         before += len(new)
-        print("  %d h: %d hosts wait, and there is something left for %d" % (hour, wait, len(beacons.news)))
+        print("  %d h: %d hosts wait, and there is something left for %d" % (hour, wait, len({source for source, _ in beacons.series})))
         for x in new:
             if hour or "|" in x["sub"] or x["src"] == "10.1.0.5":
                 print("    %s [%s]" % (x["msg"], x["sub"]))
@@ -223,6 +226,7 @@ several("Another server comes before that", [own], [own, same], popular=[same])
 several("Then the server is in the suppressions", [own], [same], hours=[0, 1], suppressed=["beacon=" + same])
 several("One of two is", [own], [own, same], hours=[0, 1, 24], suppressed=["beacon=" + same])
 several("It is, for some of the hosts", [own], [same], hours=[0, 1], suppressed=["10.1.0.8/30|beacon=" + same])
+several("The last hosts are known for longest", [own], [own], hours=[0, 1, 2], since=lambda host: -host)
 learn.SHOWN = 50
 
 print("What is new:")

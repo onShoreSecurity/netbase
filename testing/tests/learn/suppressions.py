@@ -165,7 +165,7 @@ with open("conn.log", "w") as f:
         for host in range(1, 6 if i < 2 else 3 if i > 6 * 25 else 2):
             f.write(json.dumps({**row, "ts": 1700000000 + i * 600 + host, "uid": "C1", "id.orig_h": "10.1.0.%d" % host}) + "\n")
 args = argparse.Namespace(parts=[], conn=["conn.log"], state=":memory:", notices="notice.log", rows=None, suppressions="learning")
-args.__dict__.update(max_hosts=100, notices_per_day=10, learn_days=1, once=True)
+args.__dict__.update(max_hosts=100, max_pairs=1000, notices_per_day=10, learn_days=1, once=True)
 for entry in "ext_asn=1", "10.1.0.1|beacon=8.8.1.1", "beacon=8.8.1.1":
     with open("learning", "w") as f:
         f.write(entry + "\n")

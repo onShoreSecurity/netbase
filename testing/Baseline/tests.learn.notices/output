@@ -36,9 +36,9 @@ Up to 2 Notices are wanted a day:
   7.00 h: 1 more host did something unusual. [10.1.0.7|unusual=long_conns, unusual=int_host_cnt]
   24.00 h: 10.1.0.7, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   0.00 h: 10.1.0.1 contacts 8.8.1.1 port 445/tcp every 60 s, for 3.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. This host does the same with 2 more. [beacon=8.8.1.1:445/tcp, beacon=8.8.1.1:444/tcp, beacon=8.8.1.1:443/tcp]
-  0.00 h: 10.1.0.2 contacts 8.8.1.1 port 444/tcp every 12 minutes, for 5.0 hours so far. Half of the gaps are within 25 % of that. 1 other host contacts it. This host does the same with 1 more. [beacon=8.8.1.1:444/tcp, beacon=8.8.1.1:443/tcp]
+  0.00 h: 10.1.0.2 contacts 8.8.1.1 port 444/tcp every 12 minutes, 3 times each, for 5.0 hours so far. Half of the gaps are within 25 % of that. 1 other host contacts it. This host does the same with 1 more. [beacon=8.8.1.1:444/tcp, beacon=8.8.1.1:443/tcp]
   0.00 h: 10.1.0.254 contacts 8.8.1.1 port 443/tcp all the time, for 4.0 hours so far without a pause of more than 2 minutes. 253 other hosts contact it. There will be no more Notices about this server. [beacon=8.8.1.1:443/tcp]
-  0.00 h: 10.1.0.255 contacts 8.8.1.1 port 444/tcp every 12 minutes, for 5.0 hours so far. Half of the gaps are within 25 % of that. At least 254 other hosts contact it. This host does the same with 1 more. There will be no more Notices about those that many hosts contact. [beacon=8.8.1.1:444/tcp, beacon=8.8.1.1:443/tcp]
+  0.00 h: 10.1.0.255 contacts 8.8.1.1 port 444/tcp every 12 minutes, 3 times each, for 5.0 hours so far. Half of the gaps are within 25 % of that. At least 254 other hosts contact it. This host does the same with 1 more. There will be no more Notices about those that many hosts contact. [beacon=8.8.1.1:444/tcp, beacon=8.8.1.1:443/tcp]
   0.00 h: 10.1.0.3 contacts 8.8.1.1 port 443/tcp all the time, for 4.0 hours so far without a pause of more than 2 minutes. 2 other hosts contact it. [beacon=8.8.1.1:443/tcp]
   0.00 h: 10.1.0.4 contacts 8.8.1.1 port 443/tcp all the time, for 4.0 hours so far without a pause of more than 2 minutes. 2 other hosts contact it. [beacon=8.8.1.1:443/tcp]
   0.00 h: 10.1.0.5 contacts 8.8.1.1 port 443/tcp all the time, for 4.0 hours so far without a pause of more than 2 minutes. 2 other hosts contact it. [beacon=8.8.1.1:443/tcp]
@@ -82,7 +82,7 @@ The clock was a week ahead:
   40.30 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   40.40 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
 Many hosts contact the second server, but the Notice only lists the first one:
-  24.00 h: 10.1.0.255 contacts 8.8.1.1 port 444/tcp every 12 minutes, for 5.0 hours so far. Half of the gaps are within 25 % of that. At least 254 other hosts contact it. This host does the same with 1 more. Servers that are not in this list follow later. [beacon=8.8.1.1:444/tcp]
+  24.00 h: 10.1.0.255 contacts 8.8.1.1 port 444/tcp every 12 minutes, 3 times each, for 5.0 hours so far. Half of the gaps are within 25 % of that. At least 254 other hosts contact it. This host does the same with 1 more. Servers that are not in this list follow later. [beacon=8.8.1.1:444/tcp]
 If a Notice can only list 3 hosts:
   0.00 h: 10.1.0.1, in 5 minutes: had 4 long connection(s) (expected 0 at this hour, at most 0 in 9 days); contacted 5 internal hosts (expected 0 at this hour, at most 0 in 9 days) [unusual=long_conns, unusual=int_host_cnt]
   0.00 h: 3 more hosts did something unusual. [10.1.0.2|unusual=long_conns, unusual=int_host_cnt, 10.1.0.3|unusual=long_conns, unusual=int_host_cnt, 10.1.0.4|unusual=long_conns, unusual=int_host_cnt]
@@ -100,105 +100,112 @@ All that waits does. The next one does not have to wait for another hour then:
   2.08 h: 1 more host did something unusual. [10.1.0.9|unusual=long_conns, unusual=int_host_cnt]
 Two servers for each host:
   0 h: 4 hosts wait, and there is something left for 7
-    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 1 more. [beacon=8.8.1.5:443/tcp, beacon=8.8.2.5:443/tcp]
+    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. This host does the same with 1 more. [beacon=8.8.1.5:443/tcp, beacon=8.8.2.5:443/tcp]
     3 more hosts began to contact 6 external servers regularly. Servers that are not in this list follow later. 4 other hosts follow later. [10.1.0.6|beacon=8.8.1.6:443/tcp, 10.1.0.7|beacon=8.8.1.7:443/tcp, 10.1.0.8|beacon=8.8.1.8:443/tcp]
   1 h: 1 hosts wait, and there is something left for 7
     3 more hosts began to contact 6 external servers regularly. Servers that are not in this list follow later. 1 other host follows later. [10.1.0.9|beacon=8.8.1.9:443/tcp, 10.1.0.10|beacon=8.8.1.10:443/tcp, 10.1.0.11|beacon=8.8.1.11:443/tcp]
   2 h: 0 hosts wait, and there is something left for 6
     1 more host began to contact 2 external servers regularly. [10.1.0.12|beacon=8.8.1.12:443/tcp, 10.1.0.12|beacon=8.8.2.12:443/tcp]
   24 h: 0 hosts wait, and there is something left for 3
-    10.1.0.6 contacts 8.8.2.6 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.2.6:443/tcp]
-    10.1.0.7 contacts 8.8.2.7 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.2.7:443/tcp]
-    10.1.0.8 contacts 8.8.2.8 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.2.8:443/tcp]
+    10.1.0.6 contacts 8.8.2.6 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.2.6:443/tcp]
+    10.1.0.7 contacts 8.8.2.7 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.2.7:443/tcp]
+    10.1.0.8 contacts 8.8.2.8 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.2.8:443/tcp]
   25 h: 0 hosts wait, and there is something left for 0
-    10.1.0.9 contacts 8.8.2.9 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.2.9:443/tcp]
-    10.1.0.10 contacts 8.8.2.10 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.2.10:443/tcp]
+    10.1.0.9 contacts 8.8.2.9 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.2.9:443/tcp]
+    10.1.0.10 contacts 8.8.2.10 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.2.10:443/tcp]
     1 more host began to contact 1 external server regularly. [10.1.0.11|beacon=8.8.2.11:443/tcp]
 Five for the last 7 hosts, which is more than a Notice can list:
   0 h: 4 hosts wait, and there is something left for 7
-    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.1.5:443/tcp]
+    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.1.5:443/tcp]
     3 more hosts began to contact 15 external servers regularly. Servers that are not in this list follow later. 4 other hosts follow later. [10.1.0.6|beacon=8.8.1.6:443/tcp, 10.1.0.7|beacon=8.8.1.7:443/tcp, 10.1.0.8|beacon=8.8.1.8:443/tcp]
   1 h: 1 hosts wait, and there is something left for 7
     3 more hosts began to contact 15 external servers regularly. Servers that are not in this list follow later. 1 other host follows later. [10.1.0.9|beacon=8.8.1.9:443/tcp, 10.1.0.10|beacon=8.8.1.10:443/tcp, 10.1.0.11|beacon=8.8.1.11:443/tcp]
   2 h: 0 hosts wait, and there is something left for 7
     1 more host began to contact 5 external servers regularly. Servers that are not in this list follow later. [10.1.0.12|beacon=8.8.1.12:443/tcp, 10.1.0.12|beacon=8.8.2.12:443/tcp, 10.1.0.12|beacon=8.8.4.12:443/tcp]
   24 h: 0 hosts wait, and there is something left for 7
-    10.1.0.6 contacts 8.8.2.6 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 3 more. Servers that are not in this list follow later. [beacon=8.8.2.6:443/tcp, beacon=8.8.4.6:443/tcp, beacon=8.8.5.6:443/tcp]
-    10.1.0.7 contacts 8.8.2.7 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 3 more. Servers that are not in this list follow later. [beacon=8.8.2.7:443/tcp, beacon=8.8.4.7:443/tcp, beacon=8.8.5.7:443/tcp]
-    10.1.0.8 contacts 8.8.2.8 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 3 more. Servers that are not in this list follow later. [beacon=8.8.2.8:443/tcp, beacon=8.8.4.8:443/tcp, beacon=8.8.5.8:443/tcp]
+    10.1.0.6 contacts 8.8.2.6 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. This host does the same with 3 more. Servers that are not in this list follow later. [beacon=8.8.2.6:443/tcp, beacon=8.8.4.6:443/tcp, beacon=8.8.5.6:443/tcp]
+    10.1.0.7 contacts 8.8.2.7 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. This host does the same with 3 more. Servers that are not in this list follow later. [beacon=8.8.2.7:443/tcp, beacon=8.8.4.7:443/tcp, beacon=8.8.5.7:443/tcp]
+    10.1.0.8 contacts 8.8.2.8 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. This host does the same with 3 more. Servers that are not in this list follow later. [beacon=8.8.2.8:443/tcp, beacon=8.8.4.8:443/tcp, beacon=8.8.5.8:443/tcp]
   25 h: 0 hosts wait, and there is something left for 7
-    10.1.0.9 contacts 8.8.2.9 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 3 more. Servers that are not in this list follow later. [beacon=8.8.2.9:443/tcp, beacon=8.8.4.9:443/tcp, beacon=8.8.5.9:443/tcp]
-    10.1.0.10 contacts 8.8.2.10 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 3 more. Servers that are not in this list follow later. [beacon=8.8.2.10:443/tcp, beacon=8.8.4.10:443/tcp, beacon=8.8.5.10:443/tcp]
+    10.1.0.9 contacts 8.8.2.9 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. This host does the same with 3 more. Servers that are not in this list follow later. [beacon=8.8.2.9:443/tcp, beacon=8.8.4.9:443/tcp, beacon=8.8.5.9:443/tcp]
+    10.1.0.10 contacts 8.8.2.10 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. This host does the same with 3 more. Servers that are not in this list follow later. [beacon=8.8.2.10:443/tcp, beacon=8.8.4.10:443/tcp, beacon=8.8.5.10:443/tcp]
     1 more host began to contact 4 external servers regularly. Servers that are not in this list follow later. [10.1.0.11|beacon=8.8.2.11:443/tcp, 10.1.0.11|beacon=8.8.4.11:443/tcp, 10.1.0.11|beacon=8.8.5.11:443/tcp]
   26 h: 0 hosts wait, and there is something left for 6
     1 more host began to contact 2 external servers regularly. [10.1.0.12|beacon=8.8.5.12:443/tcp, 10.1.0.12|beacon=8.8.6.12:443/tcp]
   48 h: 0 hosts wait, and there is something left for 3
-    10.1.0.6 contacts 8.8.6.6 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.6.6:443/tcp]
-    10.1.0.7 contacts 8.8.6.7 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.6.7:443/tcp]
-    10.1.0.8 contacts 8.8.6.8 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.6.8:443/tcp]
+    10.1.0.6 contacts 8.8.6.6 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.6.6:443/tcp]
+    10.1.0.7 contacts 8.8.6.7 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.6.7:443/tcp]
+    10.1.0.8 contacts 8.8.6.8 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.6.8:443/tcp]
   49 h: 0 hosts wait, and there is something left for 0
-    10.1.0.9 contacts 8.8.6.9 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.6.9:443/tcp]
-    10.1.0.10 contacts 8.8.6.10 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.6.10:443/tcp]
+    10.1.0.9 contacts 8.8.6.9 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.6.9:443/tcp]
+    10.1.0.10 contacts 8.8.6.10 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.6.10:443/tcp]
     1 more host began to contact 1 external server regularly. [10.1.0.11|beacon=8.8.6.11:443/tcp]
 Five for the first hosts:
   0 h: 4 hosts wait, and there is something left for 9
-    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 4 more. Servers that are not in this list follow later. [beacon=8.8.1.5:443/tcp, beacon=8.8.2.5:443/tcp, beacon=8.8.4.5:443/tcp]
+    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. This host does the same with 4 more. Servers that are not in this list follow later. [beacon=8.8.1.5:443/tcp, beacon=8.8.2.5:443/tcp, beacon=8.8.4.5:443/tcp]
     3 more hosts began to contact 3 external servers regularly. 4 other hosts follow later. [10.1.0.6|beacon=8.8.1.6:443/tcp, 10.1.0.7|beacon=8.8.1.7:443/tcp, 10.1.0.8|beacon=8.8.1.8:443/tcp]
   1 h: 1 hosts wait, and there is something left for 6
     3 more hosts began to contact 3 external servers regularly. 1 other host follows later. [10.1.0.9|beacon=8.8.1.9:443/tcp, 10.1.0.10|beacon=8.8.1.10:443/tcp, 10.1.0.11|beacon=8.8.1.11:443/tcp]
   2 h: 0 hosts wait, and there is something left for 5
     1 more host began to contact 1 external server regularly. [10.1.0.12|beacon=8.8.1.12:443/tcp]
   24 h: 0 hosts wait, and there is something left for 0
-    10.1.0.1 contacts 8.8.5.1 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 1 more. [beacon=8.8.5.1:443/tcp, beacon=8.8.6.1:443/tcp]
-    10.1.0.2 contacts 8.8.5.2 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 1 more. [beacon=8.8.5.2:443/tcp, beacon=8.8.6.2:443/tcp]
-    10.1.0.3 contacts 8.8.5.3 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 1 more. [beacon=8.8.5.3:443/tcp, beacon=8.8.6.3:443/tcp]
-    10.1.0.4 contacts 8.8.5.4 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 1 more. [beacon=8.8.5.4:443/tcp, beacon=8.8.6.4:443/tcp]
-    10.1.0.5 contacts 8.8.5.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 1 more. [beacon=8.8.5.5:443/tcp, beacon=8.8.6.5:443/tcp]
+    10.1.0.1 contacts 8.8.5.1 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. This host does the same with 1 more. [beacon=8.8.5.1:443/tcp, beacon=8.8.6.1:443/tcp]
+    10.1.0.2 contacts 8.8.5.2 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. This host does the same with 1 more. [beacon=8.8.5.2:443/tcp, beacon=8.8.6.2:443/tcp]
+    10.1.0.3 contacts 8.8.5.3 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. This host does the same with 1 more. [beacon=8.8.5.3:443/tcp, beacon=8.8.6.3:443/tcp]
+    10.1.0.4 contacts 8.8.5.4 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. This host does the same with 1 more. [beacon=8.8.5.4:443/tcp, beacon=8.8.6.4:443/tcp]
+    10.1.0.5 contacts 8.8.5.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. This host does the same with 1 more. [beacon=8.8.5.5:443/tcp, beacon=8.8.6.5:443/tcp]
 The first hosts contact it, too, but no Notice about them lists it:
-  0 h: 0 hosts wait, and there is something left for 5
-    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 3 more. Servers that are not in this list follow later. [beacon=8.8.1.5:443/tcp, beacon=8.8.2.5:443/tcp, beacon=8.8.4.5:443/tcp]
+  0 h: 0 hosts wait, and there is something left for 11
+    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. This host does the same with 3 more. Servers that are not in this list follow later. [beacon=8.8.1.5:443/tcp, beacon=8.8.2.5:443/tcp, beacon=8.8.4.5:443/tcp]
     1 more host began to contact 1 external server regularly. There will be no more Notices about servers in this list that many hosts contact. [10.1.0.6|beacon=8.8.3.1:443/tcp]
-  1 h: 0 hosts wait, and there is something left for 5
+  1 h: 0 hosts wait, and there is something left for 0
 The same server for the last 7 hosts:
   0 h: 4 hosts wait, and there is something left for 4
-    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. This host does the same with 2 more. [beacon=8.8.1.5:443/tcp, beacon=8.8.2.5:443/tcp, beacon=8.8.4.5:443/tcp]
+    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. This host does the same with 2 more. [beacon=8.8.1.5:443/tcp, beacon=8.8.2.5:443/tcp, beacon=8.8.4.5:443/tcp]
     3 more hosts began to contact 1 external server regularly. 4 other hosts follow later. [10.1.0.6|beacon=8.8.3.1:443/tcp, 10.1.0.7|beacon=8.8.3.1:443/tcp, 10.1.0.8|beacon=8.8.3.1:443/tcp]
   1 h: 1 hosts wait, and there is something left for 1
     3 more hosts began to contact 1 external server regularly. 1 other host follows later. [10.1.0.9|beacon=8.8.3.1:443/tcp, 10.1.0.10|beacon=8.8.3.1:443/tcp, 10.1.0.11|beacon=8.8.3.1:443/tcp]
 Many hosts contact that:
-  0 h: 0 hosts wait, and there is something left for 0
-    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.1.5:443/tcp]
+  0 h: 0 hosts wait, and there is something left for 6
+    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.1.5:443/tcp]
     1 more host began to contact 1 external server regularly. There will be no more Notices about servers in this list that many hosts contact. [10.1.0.6|beacon=8.8.3.1:443/tcp]
   1 h: 0 hosts wait, and there is something left for 0
 Another server comes before that:
   0 h: 4 hosts wait, and there is something left for 7
-    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.1.5:443/tcp]
+    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.1.5:443/tcp]
     3 more hosts began to contact 4 external servers regularly. Servers that are not in this list follow later. 4 other hosts follow later. [10.1.0.6|beacon=8.8.1.6:443/tcp, 10.1.0.7|beacon=8.8.1.7:443/tcp, 10.1.0.8|beacon=8.8.1.8:443/tcp]
   1 h: 1 hosts wait, and there is something left for 7
     3 more hosts began to contact 4 external servers regularly. Servers that are not in this list follow later. 1 other host follows later. [10.1.0.9|beacon=8.8.1.9:443/tcp, 10.1.0.10|beacon=8.8.1.10:443/tcp, 10.1.0.11|beacon=8.8.1.11:443/tcp]
   2 h: 0 hosts wait, and there is something left for 6
     1 more host began to contact 2 external servers regularly. There will be no more Notices about servers in this list that many hosts contact. [10.1.0.12|beacon=8.8.1.12:443/tcp, 10.1.0.12|beacon=8.8.3.1:443/tcp]
-  24 h: 0 hosts wait, and there is something left for 3
+  24 h: 0 hosts wait, and there is something left for 0
   25 h: 0 hosts wait, and there is something left for 0
 Then the server is in the suppressions:
   0 h: 4 hosts wait, and there is something left for 4
-    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.1.5:443/tcp]
+    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.1.5:443/tcp]
     3 more hosts began to contact 1 external server regularly. 4 other hosts follow later. [10.1.0.6|beacon=8.8.3.1:443/tcp, 10.1.0.7|beacon=8.8.3.1:443/tcp, 10.1.0.8|beacon=8.8.3.1:443/tcp]
   1 h: 0 hosts wait, and there is something left for 0
 One of two is:
   0 h: 4 hosts wait, and there is something left for 7
-    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.1.5:443/tcp]
+    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.1.5:443/tcp]
     3 more hosts began to contact 4 external servers regularly. Servers that are not in this list follow later. 4 other hosts follow later. [10.1.0.6|beacon=8.8.1.6:443/tcp, 10.1.0.7|beacon=8.8.1.7:443/tcp, 10.1.0.8|beacon=8.8.1.8:443/tcp]
-  1 h: 1 hosts wait, and there is something left for 4
+  1 h: 1 hosts wait, and there is something left for 1
     3 more hosts began to contact 3 external servers regularly. 1 other host follows later. [10.1.0.9|beacon=8.8.1.9:443/tcp, 10.1.0.10|beacon=8.8.1.10:443/tcp, 10.1.0.11|beacon=8.8.1.11:443/tcp]
   24 h: 0 hosts wait, and there is something left for 0
-    10.1.0.12 contacts 8.8.1.12 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.1.12:443/tcp]
+    10.1.0.12 contacts 8.8.1.12 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.1.12:443/tcp]
 It is, for some of the hosts:
   0 h: 4 hosts wait, and there is something left for 4
-    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 2 % of that. No other hosts contact it. [beacon=8.8.1.5:443/tcp]
+    10.1.0.5 contacts 8.8.1.5 port 443/tcp every 300 s, for 4.0 hours so far. Half of the gaps are within 1 % of that. No other hosts contact it. [beacon=8.8.1.5:443/tcp]
     3 more hosts began to contact 1 external server regularly. 4 other hosts follow later. [10.1.0.6|beacon=8.8.3.1:443/tcp, 10.1.0.7|beacon=8.8.3.1:443/tcp, 10.1.0.8|beacon=8.8.3.1:443/tcp]
   1 h: 0 hosts wait, and there is something left for 0
     1 more host began to contact 1 external server regularly. [10.1.0.12|beacon=8.8.3.1:443/tcp]
+The last hosts are known for longest:
+  0 h: 4 hosts wait, and there is something left for 4
+    3 more hosts began to contact 3 external servers regularly. 4 other hosts follow later. [10.1.0.7|beacon=8.8.1.7:443/tcp, 10.1.0.6|beacon=8.8.1.6:443/tcp, 10.1.0.5|beacon=8.8.1.5:443/tcp]
+  1 h: 1 hosts wait, and there is something left for 1
+    3 more hosts began to contact 3 external servers regularly. 1 other host follows later. [10.1.0.4|beacon=8.8.1.4:443/tcp, 10.1.0.3|beacon=8.8.1.3:443/tcp, 10.1.0.2|beacon=8.8.1.2:443/tcp]
+  2 h: 0 hosts wait, and there is something left for 0
+    1 more host began to contact 1 external server regularly. [10.1.0.1|beacon=8.8.1.1:443/tcp]
 What is new:
 {"ts": 1728000000, "note": "Netbase::New_External_Port", "msg": "2003::1 used a new external destination port: 22/tcp on 8.8.1.1. None of 100 other hosts uses it. This host had no other new one in the last 27 days.", "sub": "ext_port=22/tcp", "src": "2003::1", "dst": "8.8.1.1", "p": 22, "proto": "tcp", "uid": "C1", "peer_descr": "netbase-learn", "actions": ["Notice::ACTION_LOG"], "suppress_for": 0.0}
 {"ts": 1728000001, "note": "Netbase::New_Internal_Port", "msg": "2003::1 used a new internal destination port: 32768-65535/udp on 10.1.0.9. 1 of 100 other hosts uses it. This host had other new ones in the last 24.0 hours.", "sub": "int_port=32768-65535/udp", "src": "2003::1", "dst": "10.1.0.9", "p": 40000, "proto": "udp", "uid": "C1", "peer_descr": "netbase-learn", "actions": ["Notice::ACTION_LOG"], "suppress_for": 0.0}

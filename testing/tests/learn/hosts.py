@@ -165,7 +165,7 @@ with open("parts.log", "w") as log:
         part.update({"counts": [counts], "values": values, "more": [], "stats": []})
         log.write(learn.json.dumps(part) + "\n")
 args = argparse.Namespace(parts=["parts.log"], conn=["conn.log"], state=":memory:", notices=None, rows=None, suppressions=None)
-args.__dict__.update(once=True, notices_per_day=100, learn_days=0)
+args.__dict__.update(once=True, max_pairs=1000, notices_per_day=100, learn_days=0)
 for args.max_hosts in 4, 2:
     run = learn.Run(args)
     run.read(1700001000)

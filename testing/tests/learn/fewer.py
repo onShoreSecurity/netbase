@@ -15,7 +15,7 @@ DAY = 86400
 BEGIN = 20000 * DAY
 random.seed(1)
 args = argparse.Namespace(parts=[], conn=["conn.log"], state=":memory:", notices="notice.log", rows=None, suppressions=None)
-args.__dict__.update(max_hosts=1000, notices_per_day=3, learn_days=14, once=True)
+args.__dict__.update(max_hosts=1000, max_pairs=1000, notices_per_day=3, learn_days=14, once=True)
 run = learn.Run(args)
 
 

@@ -11,7 +11,7 @@ import learn
 sys.stderr = sys.stdout
 learn.Seen.SIZE = 1 << 10  # so that it starts fast, because that happens again for each case
 args = argparse.Namespace(parts=[], state=":memory:", notices=None, rows=None, suppressions=None, once=True)
-args.__dict__.update(max_hosts=100, notices_per_day=10, learn_days=14)
+args.__dict__.update(max_hosts=100, max_pairs=1000, notices_per_day=10, learn_days=14)
 
 
 def read(*lines, name="conn.log", now=1000):

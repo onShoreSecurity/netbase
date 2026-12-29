@@ -8,6 +8,7 @@ netbase-learn: state.db is from an earlier version of the program. It is now sta
 netbase-learn: state.db is from an earlier version of the program. It is now state.db.v2++, and learning starts over.
 netbase-learn: state.db is from an earlier version of the program. It is now state.db.v3, and learning starts over.
 netbase-learn: state.db is from an earlier version of the program. It is now state.db.v4, and learning starts over.
+netbase-learn: state.db is from an earlier version of the program. It is now state.db.v5, and learning starts over.
   state.db of this version knows:
   state.db.v1 of version 1 knows: less
   state.db.v2 of version 2 knows: something a little
@@ -15,6 +16,24 @@ netbase-learn: state.db is from an earlier version of the program. It is now sta
   state.db.v2++ of version 2 knows: most
   state.db.v3 of version 3 knows: even more
   state.db.v4 of version 4 knows: almost everything
+  state.db.v5 of version 5 knows: all of it
+Version 6 has these tables. With others, it has to be another version:
+  about: key PRIMARY KEY, value
+  logs: kind, path, inode, at, last, columns, PRIMARY KEY (kind, path)
+  writers: path, peer, done, heard, PRIMARY KEY (path, peer)
+  open: start, length, address, part, PRIMARY KEY (start, length, address)
+  hosts: address PRIMARY KEY, labels, seen, day, days, n
+  usual: address, field, mean, drift, xx, xy, deviations, highest, deviation, value, PRIMARY KEY (address, field)
+  labels: labels, field, mean, highest, PRIMARY KEY (labels, field)
+  scores: field, day, address, score, PRIMARY KEY (field, day, address)
+  contacts: source, server, times, recent, last, counted, uid, found, heard, points, floor, regular, PRIMARY KEY (source, server)
+  known: source, server, last, PRIMARY KEY (source, server)
+  told: source PRIMARY KEY, last
+  seen: name PRIMARY KEY, data
+  habits: log PRIMARY KEY, now, day, since, days
+  users: log, host, since, last, opens, used, recent, asked, PRIMARY KEY (log, host)
+  first: log, host, source, kind, at, until, before, span, found
+  written: what PRIMARY KEY
 Killed while it was saving:
   Files: killed.db killed.db-journal
 netbase-learn: killed.db is from an earlier version of the program. It is now killed.db.v2, and learning starts over.

@@ -46,10 +46,14 @@ make("state.db", VERSION, "something")
 start("state.db")
 show("state.db")
 print("Earlier versions:")
-for version, knows in (2, "a little"), (1, "less"), (2, "more"), (2, "most"), (3, "even more"), (4, "almost everything"):
+for version, knows in (2, "a little"), (1, "less"), (2, "more"), (2, "most"), (3, "even more"), (4, "almost everything"), (5, "all of it"):
     make("state.db", version, knows)
     start("state.db")
 show(*sorted(glob.glob("state.db*")))
+
+print("Version %d has these tables. With others, it has to be another version:" % VERSION)
+for name, columns in learn.State.TABLES.items():
+    print("  %s:" % name, columns)
 
 print("Killed while it was saving:")
 make("killed.db", 2, "something")

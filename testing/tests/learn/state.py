@@ -9,6 +9,9 @@
 # @TEST-EXEC: grep -q "not a database" text && grep -q "unable to open" state
 # @TEST-EXEC-FAIL: netbase-learn run --once --conn conn.log --notices missing/notice.log 2>notices
 # @TEST-EXEC: grep -q "^netbase-learn: .*No such file" notices
+# @TEST-EXEC-FAIL: netbase-learn run --once --conn conn.log --max-pairs 0 2>pairs
+# @TEST-EXEC-FAIL: netbase-learn run --once --conn conn.log --max-hosts 0 2>hosts
+# @TEST-EXEC: grep -q "at least 1" pairs && grep -q "at least 1" hosts
 
 import argparse
 import json
@@ -27,7 +30,7 @@ DAY = 24 * HOUR
 BEGIN = 20000 * DAY
 random.seed(1)
 args = argparse.Namespace(parts=["parts.log"], conn=["conn.log"], state="state.db", notices="notice.log", rows=None)
-args.__dict__.update(suppressions=None, max_hosts=20000, notices_per_day=360, learn_days=8, once=True)
+args.__dict__.update(suppressions=None, max_hosts=20000, max_pairs=500000, notices_per_day=360, learn_days=8, once=True)
 
 
 def contents(x):
@@ -78,6 +81,8 @@ def write(first, last):
                 for i, (host, began) in enumerate(SERVERS):
                     if hour >= began and (hour + i) % 24 < 20:
                         connect(start + minute * 60 + i, host, "8.8.%d.8" % i, "C%d" % (hour * i), length=99)
+                        if i % 2:
+                            connect(start + minute * 60 + i + 10, host, "8.8.%d.8" % i, "C%d" % (hour * i), length=9)
             # Somebody asks one of them for something.
             values = start + HOUR - 2, "Q", "8.9.1.1", 5000 + hour % 48, "10.1.0.4", 5000 + hour % 30
             conn.write("%.6f\t%s\t%s\t%d\t%s\t%d\tudp\t-\t-\tSF\tF\tT\n" % values)

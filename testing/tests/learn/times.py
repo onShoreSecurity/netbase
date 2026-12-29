@@ -15,7 +15,7 @@ BEGIN = 20000 * DAY
 learn.Seen.SIZE = 1 << 10
 LOGS = [kind + "-%s.log" % process for kind in ("parts", "conn") for process in "ab"]
 args = argparse.Namespace(parts=LOGS[:2], conn=LOGS[2:], state=":memory:", notices="notice.log", rows=None, suppressions=None)
-args.__dict__.update(max_hosts=100, notices_per_day=10, learn_days=0, once=True)
+args.__dict__.update(max_hosts=100, max_pairs=1000, notices_per_day=10, learn_days=0, once=True)
 run = learn.Run(args)
 
 

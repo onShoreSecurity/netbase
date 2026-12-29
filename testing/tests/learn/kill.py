@@ -87,7 +87,7 @@ def start(first, until, kill=0):
             with open("now/%d.%s.log" % (process, name), "a") as f:
                 f.writelines(json.dumps(row) + "\n" for at, p, row in rows if p == process and first < (at - BEGIN) / HOUR <= until)
     args = argparse.Namespace(parts=["now/*.parts.log"], conn=["now/*.conn.log"], state="now/state.db", rows="now/netbase.log")
-    args.__dict__.update(notices="now/notice.log", suppressions=None, once=True, max_hosts=100, notices_per_day=1000, learn_days=0)
+    args.__dict__.update(notices="now/notice.log", suppressions=None, once=True, max_hosts=100, max_pairs=1000, notices_per_day=1000, learn_days=0)
     learn.time.time = lambda: BEGIN + until * HOUR
     run = learn.Run(args)
     step, last_step = 0, kill

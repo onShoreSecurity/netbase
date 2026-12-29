@@ -32,7 +32,6 @@ beacons.max_series: the same
 beacons.series: the same 
 beacons.floor: the same 
 beacons.known: the same 
-beacons.news: the same 
 beacons.told: the same 
 beacons.seen: the same 
 beacons.now: the same 
@@ -78,24 +77,24 @@ And when that is saved: True True []
 One log that cannot be written does not stop the other one: rows, Notices, False
 The clock is a year ahead, and then right again after another start:
   day 377: hosts: 6, last seen on day 376, days: 1, until day 377.0
-    beacons: 25, last found on day 377.0, days: 2, until day 377.0
+    beacons: 25, last found on day 376.8, days: 2, until day 377.0
     habits from parts: hosts: 6, days: 1, until day 377.0
     habits from conn: hosts: 5, days: 1, until day 377.0
     asked on 30 UDP ports, last on day 376
-    Notices: 6, the last one on day 375.0
+    Notices: 5, the last one on day 10.0
 netbase-learn: The clock was wrong when the last logs were written.
   day 10: hosts: 6, last seen on day 10, days: 1, until day 10.0
     beacons: 0, last found on day 10.0, days: 2, until day 10.0
     habits from parts: hosts: 6, days: 1, until day 10.0
     habits from conn: hosts: 5, days: 1, until day 10.0
     asked on 30 UDP ports, last on day 10
-    Notices: 6, the last one on day 375.0
+    Notices: 5, the last one on day 10.0
   day 24: hosts: 6, last seen on day 23, days: 14, until day 24.0
-    beacons: 23, last found on day 24.0, days: 15, until day 24.0
+    beacons: 23, last found on day 23.8, days: 15, until day 24.0
     habits from parts: hosts: 6, days: 14, until day 24.0
     habits from conn: hosts: 5, days: 14, until day 24.0
     asked on 30 UDP ports, last on day 23
-    Notices: 22, the last one on day 23.1
+    Notices: 21, the last one on day 23.1
 netbase-learn: Connections from 2024-10-14 are ignored, because others are more than a day ahead.
   with nothing but conn.log: until day 377.0
   with nothing but conn.log: until day 10.0

@@ -20,6 +20,7 @@ import heapq
 import ipaddress
 import json
 import math
+import operator
 import os
 import random
 import re
@@ -887,17 +888,40 @@ class Seen:
 class Contacts:
     """When a host began to contact a server."""
 
-    __slots__ = "times", "since", "last", "uid", "heard", "points", "floor", "is_regular"
+    __slots__ = "times", "recent", "last", "counted", "uid", "found", "heard", "points", "floor", "is_regular"
+
+    SLOT = 10  # seconds
+    SLOTS = 4 * 360  # of the last four hours
 
     def __init__(self, start, floor=0):
         self.times = array("d", [start])
-        self.since = start  # since then, there was no pause
-        self.last = start
-        self.uid = None  # that of the last connection, if there was one since the last look
+        self.recent = 1  # one bit for each slot, whether there was a contact. The lowest is that of the last one.
+        self.last = self.counted = start  # the last contact, and the last one that was worth a point
+        self.uid = None  # that of the last connection, if there is something to look at
+        self.found = None  # what there is to report: that uid, and what Beacons.find() says
         self.heard = start  # when that was logged
         self.points = 1  # see Beacons.make_room()
         self.floor = floor  # points that it had from the beginning
         self.is_regular = False  # so far
+
+    def mark(self, start):
+        """There was contact then. That can be before the last one."""
+        later = int(start // self.SLOT) - int(self.last // self.SLOT)
+        if later >= self.SLOTS:
+            self.recent = 1
+        elif later >= 0:
+            self.recent = (self.recent << later | 1) & (1 << self.SLOTS) - 1
+        elif later > -self.SLOTS:
+            self.recent |= 1 << -later
+        self.last = max(self.last, start)
+
+    def constant(self, pause):
+        """For how many seconds there has been contact without a pause as long as that. It is no more than
+        four hours."""
+        slots = format(self.recent, "b")
+        n = int(pause // self.SLOT) - 1  # so many are empty then, or one more
+        i = slots.rfind("0" * n)
+        return (len(slots) - 1 - (i + n if i >= 0 else 0)) * self.SLOT
 
 
 class Beacons:
@@ -911,18 +935,18 @@ class Beacons:
     # Seconds. What follows this closely belongs to the same contact. That makes other contacts look
     # more regular than they are, unless they are at least five times as far apart. So look twice.
     JOIN = 3, 30
-    SPREAD = 0.35  # half of the gaps differ from the usual one by less than this part of it
+    EACH = 5  # contacts each time, at most, if they are farther apart than that
+    SPREAD = 0.35  # half of the gaps differ from the usual one by less than this part of it, see find()
     FEW = 36  # with fewer gaps than that, it has to be two of three
-    PAUSE = 120  # seconds: a server is contacted all the time if there is never more in between
+    PAUSE = 120  # seconds: a server is contacted all the time if there is never as much in between
     LONG = 600  # seconds after which that counts as another contact, see make_room()
     KEEP = 360  # how many contacts with a server are remembered
 
     def __init__(self, max_series=500000):
-        self.max_series = max_series
+        self.max_series = max_series  # as many can also be known
         self.series = {}  # source and server: Contacts
         self.floor = 0  # points
         self.known = {}  # source and what tells one server from another: when it was last found
-        self.news = {}  # source: what there is to report
         self.told = {}  # source: when it was last reported
         self.seen = Seen()
         self.now = self.looked = 0
@@ -948,21 +972,19 @@ class Beacons:
                 self.make_room()
             contacts = self.series[key] = Contacts(start, self.floor)
         elif start >= contacts.last:
-            if start - contacts.last > self.PAUSE:
-                contacts.since = start
             if start - contacts.last >= self.JOIN[0]:
                 contacts.times.append(start)
-            before, now = contacts.last - contacts.since, start - contacts.since
-            if start - contacts.last >= self.JOIN[1] or now // self.LONG > before // self.LONG:
+            if start - contacts.last >= self.JOIN[1] or start - contacts.counted >= self.LONG:
                 contacts.points += 1
-            contacts.last = start
+                contacts.counted = start
         else:
-            # Long connections are logged late.
+            # Long connections are logged late, and so is everything from a process that is behind.
             i = bisect.bisect(contacts.times, start)
             others = contacts.times[max(i - 1, 0) : i + 1]
             if all(abs(start - other) >= self.JOIN[0] for other in others):
                 contacts.times.insert(i, start)
                 contacts.points += all(abs(start - other) >= self.JOIN[1] for other in others)
+        contacts.mark(start)
         contacts.uid, contacts.heard = uid, self.now
         if len(contacts.times) > self.KEEP:
             del contacts.times[0]
@@ -992,41 +1014,42 @@ class Beacons:
             contacts = self.series[key]
             # A pair can have several connections each time, and more points than times that are remembered.
             gaps = min(contacts.points, len(contacts.times)) - 1
-            is_overdue = (self.now - contacts.heard) * gaps > 3 * (contacts.last - contacts.times[0])
+            silent = self.now - contacts.heard
+            # Contacts more than half a minute apart can still be the first of several times.
+            is_overdue = silent > 3 * self.LONG and silent * gaps > 3 * (contacts.last - contacts.times[0])
             # Some computers are only on for an hour or two a day.
-            return contacts.is_regular or not is_overdue, contacts.floor + contacts.points, contacts.heard
+            is_on_time = contacts.is_regular or bool(contacts.found) or not is_overdue
+            return is_on_time, contacts.floor + contacts.points, contacts.heard
 
-        gone = sorted(self.series, key=rank)[: len(self.series) // 10]
+        gone = sorted(self.series, key=rank)[: max(len(self.series) // 10, 1)]
         is_on_time, points, _ = rank(gone[-1])
         if is_on_time:
             self.floor = points
         for key in gone:
             del self.series[key]
-        why = "Hosts contact more than %d servers again and again. Those with the fewest contacts are left out." % self.max_series
+        why = "Hosts contact more than %d servers again and again (--max-pairs). Those with the fewest contacts are left out." % self.max_series
         # On every day that it is like this
         warn(why, (why, self.now // 86400))
 
     def look(self, learning, suppressed=lambda source, server: False):
-        """Goes through the contacts since the last look."""
-        self.looked = self.now
+        """Goes through the contacts since the last look. Returns what there is to report of each host. That
+        keeps its place until there is a Notice about it."""
+        self.looked, news = self.now, {}
         for key, contacts in list(self.series.items()):
             source, server = key
             if not self.is_common(server):
                 found = contacts.uid and self.find(contacts)
                 if found:
-                    address, port, protocol = server
-                    host = host_of(source)
-                    known = [(host, network(address), port, protocol)]
-                    if protocol == "udp":
-                        # Some devices contact the same server on another port every time.
-                        known.append((host, address, protocol))
-                    if not suppressed(source, server):
-                        if not learning and not any(key in self.known for key in known):
-                            self.news.setdefault(source, []).append((server, contacts.uid, *found))
-                        if learning and self.seen.is_popular(server):
-                            known.append(self.anybody(server))
-                    self.known.update(dict.fromkeys(known, self.now))
+                    contacts.found = contacts.uid, *found
                 contacts.uid = None
+                if contacts.found:
+                    if suppressed(source, server):
+                        self.know(source, server)
+                    elif learning or any(name in self.known for name in self.names(source, server)):
+                        self.know(source, server, everybody=learning)
+                    else:
+                        news.setdefault(source, []).append((server, *contacts.found))
+                    continue
                 # Pauses happen, such as nights and weekends.
                 if self.now - contacts.heard <= (3 * 86400 if len(contacts.times) > 5 else 4 * 3600):
                     continue
@@ -1034,55 +1057,85 @@ class Beacons:
         for past, days in (self.known, DAYS), (self.told, 1):
             for key in [key for key, at in past.items() if self.now - at >= days * 86400]:
                 del past[key]
-
-    def due(self, suppressed=lambda source, server: False, listed=None):
-        """The hosts for which there is something to report, and what. With *listed*, what else there is about
-        these."""
+        if len(self.known) > self.max_series:
+            warn("Hosts contact more than %d servers regularly (--max-pairs). Some of them can be reported again." % self.max_series)
+            for key in sorted(self.known, key=self.known.get)[: len(self.known) - self.max_series]:
+                del self.known[key]
         # A host that is full of them, such as one in a peer-to-peer network, is reported once a day.
-        for source in [source for source in self.news if (source in listed if listed else source not in self.told)]:
-            # By now, another host may stand for all that contact one of these servers, or it is suppressed.
-            found = [x for x in self.news[source] if not self.is_common(x[0]) and not suppressed(source, x[0])]
-            if found:
-                yield source, sorted(found, key=lambda x: (not x[2], x[3]))
-            else:
-                del self.news[source]
+        return {source: sorted(found, key=lambda x: (not x[2], x[3])) for source, found in news.items() if source not in self.told}
 
-    def reported(self, source, found, rest=()):
-        """There is a Notice about the host now, which has this. The rest is due a day later."""
+    @staticmethod
+    def names(source, server):
+        """What this is known as."""
+        address, port, protocol = server
+        host = host_of(source)
+        yield host, network(address), port, protocol
+        if protocol == "udp":
+            # Some devices contact the same server on another port every time.
+            yield host, address, protocol
+
+    def know(self, source, server, everybody=False):
+        """There is nothing more to say about that. *everybody* is for other hosts, too, if there are many."""
+        self.known.update(dict.fromkeys(self.names(source, server), self.now))
+        if everybody and self.seen.is_popular(server):
+            self.known[self.anybody(server)] = self.now
+        self.series.pop((source, server), None)
+
+    def reported(self, source, found):
+        """There is a Notice about the host now, which has this. What else there is about it is due a day
+        later, and other hosts are still reported if they contact a server that no Notice has."""
         self.told[source] = self.now
-        if rest:
-            self.news[source] = rest
-        else:
-            del self.news[source]
-        # Other hosts are still reported if they contact a server that no Notice has.
-        popular = [server for server, *_ in found if self.seen.is_popular(server)]
-        self.known.update(dict.fromkeys(map(self.anybody, popular), self.now))
+        for server, *_ in found:
+            self.know(source, server, everybody=True)
 
     def find(self, contacts):
-        """The usual gap between the contacts, how much the gaps differ from it, and for how long this
-        goes on. If there is contact all the time, but not regularly, the usual gap is 0."""
-        constant = contacts.last - contacts.since
+        """The usual time from one contact to the next, how much it differs from that, for how long this
+        goes on, and how many contacts there are each time. If there is contact all the time, but not
+        regularly, the first one is 0."""
         contacts.is_regular = False
-        times = contacts.times
-        for join in self.JOIN:
-            times = [t for i, t in enumerate(times) if not i or t - times[i - 1] >= join]
-            if len(times) < self.CONTACTS:
-                break
-            gaps = sorted(b - a for a, b in zip(times, times[1:]))
+        best, most, regular = None, 0, []
+        for join, each, least, gaps in self.gaps(contacts.times):
             n = len(gaps)
             usual = gaps[n // 2]
-            off = sorted(abs(gap - usual) for gap in gaps)
-            lasted = max(constant, sum(gap for gap in gaps if gap <= 3 * usual))
-            even = off[2 * n // 3 if n < self.FEW else n // 2] < self.SPREAD * usual
-            if even and usual >= 5 * join:
-                contacts.is_regular = True
-                if lasted >= self.LASTS:
-                    return usual, off[n // 2] / usual, lasted
-        return (0, 0, constant) if constant >= self.LASTS else None
+            # Even at random times, gaps are the more alike the longer the shortest possible one is, and the
+            # more of them are taken together.
+            off = self.SPREAD * (usual - least) / each**0.5
+            near = bisect.bisect_left(gaps, usual + off) - bisect.bisect_right(gaps, usual - off)
+            if near <= (2 * n // 3 if n < self.FEW * each else n // 2) or usual < 5 * join * each:
+                continue
+            contacts.is_regular = True
+            # Four contacts in 20 minutes are one every 5 minutes, if the gaps between these are regular, too.
+            same = (x for x in regular if not each % x[0] and abs(usual - each // x[0] * x[1]) < 0.1 * usual)
+            regular.append(next(same, (each, usual, gaps)))
+            lasted = max(contacts.constant(max(3 * usual, self.PAUSE)), sum(gaps[: bisect.bisect(gaps, 3 * usual)]) / each)
+            # The simplest one, unless another is much more regular
+            if lasted >= self.LASTS and near / n > 1.2 * most:
+                best, most = (*regular[-1], lasted), near / n
+        if best:
+            each, usual, gaps, lasted = best
+            return usual, sorted(abs(gap - usual) for gap in gaps)[len(gaps) // 2] / usual, lasted, each
+        constant = contacts.constant(self.PAUSE)
+        return (0, 0, constant, 0) if constant >= self.LASTS else None
+
+    def gaps(self, times):
+        """The gaps between contacts, sorted, and the shortest that they can be. If a beacon makes three
+        connections each time, for example, those from each of them to the third one after it are regular."""
+        for join in self.JOIN:
+            begin = [i for i, t in enumerate(times) if not i or t - times[i - 1] >= join]
+            if join != self.JOIN[0] and len(begin) == len(times):
+                return  # that would be the same again
+            # A contact also takes some time itself.
+            lengths = sorted(times[after - 1] - times[i] for i, after in zip(begin, [*begin[1:], len(times)]))
+            least = lengths[len(lengths) // 2] + join
+            times = [times[i] for i in begin]
+            for each in range(1, self.EACH + 1):
+                if len(times) < self.CONTACTS * each:
+                    break
+                yield join, each, least * each, sorted(map(operator.sub, times[each:], times))
 
     def set_back(self, now):
         """The clock was wrong when all this was logged."""
-        self.series, self.news, self.told = {}, {}, {}
+        self.series, self.told = {}, {}
         self.known = {key: min(at, now) for key, at in self.known.items()}
         self.now, self.looked, self.began = (min(at, now) for at in (self.now, self.looked, self.began))
         self.seen.began, self.seen.day = min(self.seen.began, now), min(self.seen.day, now)
@@ -1358,7 +1411,7 @@ def seconds(text):
 class State:
     """Keeps what was learned in an SQLite database, for the next start."""
 
-    VERSION = 5  # to be changed with the tables, or with what they mean
+    VERSION = 6  # to be changed with the tables, or with what they mean
     TABLES = {
         "about": "key PRIMARY KEY, value",
         "logs": "kind, path, inode, at, last, columns, PRIMARY KEY (kind, path)",
@@ -1368,9 +1421,8 @@ class State:
         "usual": "address, field, mean, drift, xx, xy, deviations, highest, deviation, value, PRIMARY KEY (address, field)",
         "labels": "labels, field, mean, highest, PRIMARY KEY (labels, field)",
         "scores": "field, day, address, score, PRIMARY KEY (field, day, address)",
-        "contacts": "source, server, times, since, last, uid, heard, points, floor, regular, PRIMARY KEY (source, server)",
+        "contacts": "source, server, times, recent, last, counted, uid, found, heard, points, floor, regular, PRIMARY KEY (source, server)",
         "known": "source, server, last, PRIMARY KEY (source, server)",
-        "news": "source, server, uid, gap, spread, lasted",
         "told": "source PRIMARY KEY, last",
         "seen": "name PRIMARY KEY, data",
         "habits": "log PRIMARY KEY, now, day, since, days",
@@ -1466,14 +1518,13 @@ class State:
                 limits.scores[name].setdefault(day, {})[address] = score
         limits.today.update((name, day) for name, day in json.loads(about["limits"]).items() if name in limits.today)
         limits.set()
-        for source, server, times, since, last, uid, heard, points, floor, is_regular in self.rows("contacts"):
-            contacts = beacons.series[source, tuple(server.split(" "))] = Contacts(since, floor)
-            contacts.times, contacts.last, contacts.uid = array("d", times), last, uid
+        for source, server, times, recent, last, counted, uid, found, heard, points, floor, is_regular in self.rows("contacts"):
+            contacts = beacons.series[source, tuple(server.split(" "))] = Contacts(last, floor)
+            contacts.times, contacts.recent = array("d", times), int.from_bytes(recent, "big")
+            contacts.counted, contacts.uid, contacts.found = counted, uid, found and tuple(json.loads(found))
             contacts.heard, contacts.points, contacts.is_regular = heard, points, bool(is_regular)
         for source, server, last in self.rows("known"):
             beacons.known[(source, *server.split(" "))] = last
-        for source, server, *found in self.rows("news"):
-            beacons.news.setdefault(source, []).append((tuple(server.split(" ")), *found))
         beacons.told = dict(self.rows("told"))
         beacons.now, beacons.looked = about["now"], about["looked"]
         beacons.began, beacons.days, beacons.floor = about["began"], about["beacon_days"], about["floor"]
@@ -1551,11 +1602,11 @@ class State:
                 for address, score in scores.items()
             ),
             "contacts": (
-                (source, " ".join(server), c.times.tobytes(), c.since, c.last, c.uid, c.heard, c.points, c.floor, c.is_regular)
+                (source, " ".join(server), c.times.tobytes(), c.recent.to_bytes(c.recent.bit_length() // 8 + 1, "big"))
+                + (c.last, c.counted, c.uid, c.found and json.dumps(c.found), c.heard, c.points, c.floor, c.is_regular)
                 for (source, server), c in beacons.series.items()
             ),
             "known": ((key[0], " ".join(key[1:]), at) for key, at in beacons.known.items()),
-            "news": ((s, " ".join(v), *found) for s, news in beacons.news.items() for v, *found in news),
             "told": beacons.told.items(),
             "seen": (
                 (name, zlib.compress(data, 1))
@@ -1862,26 +1913,36 @@ class Notices:
         more = {"dst": server[0], "p": int(server[1]), "proto": server[2], "uid": uid} if server else {}
         self.write(news.at, note, news.source, message, ["%s=%s" % (news.kind, x[0]) for x in news.found], **more)
 
-    def beacons(self, beacons):
+    def beacons(self, beacons, news, since):
         """One Notice for all servers that a host has begun to contact regularly. If there were too many of
-        these on a day, one an hour for several hosts. Returns how many hosts have to wait for the next one."""
+        these on a day, one an hour for several hosts. *since* says how long a host is known. Those that are
+        known for longest come first, because made-up addresses are new. Returns how many hosts have to wait."""
         at, seen, servers, listed, waiting = beacons.now, beacons.seen, set(), {}, 0
-        for source, found in beacons.due(self.suppressed_beacon):
+
+        def left(source):
+            # Now, another host may stand for all that contact one of these servers.
+            return [x for x in news[source] if not beacons.is_common(x[0]) and x not in listed.get(source, ())]
+
+        for source in sorted(news, key=since):
+            found = left(source)
+            if not found:
+                continue
             if self.is_wanted(at, "Beacon"):
                 self.beacon(at, source, found, seen)
-                beacons.reported(source, found[:SHOWN], found[SHOWN:])
+                beacons.reported(source, found[:SHOWN])
             elif len(listed) < SHOWN:
                 servers.update(x[0] for x in found)
                 listed[source] = found[:1]
-                beacons.reported(source, found[:1], found[1:])
+                beacons.reported(source, found[:1])
             else:
                 waiting += 1
         if listed:
             # If these are only a few hosts, there is room for more about them.
             more = SHOWN // len(listed) - 1
-            for source, found in beacons.due(self.suppressed_beacon, listed):
-                listed[source] += found[:more]
-                beacons.reported(source, found[:more], found[more:])
+            for source in listed:
+                found = left(source)[:more]
+                listed[source] += found
+                beacons.reported(source, found)
             shown = [(source, x[0]) for source, found in listed.items() for x in found]
             what = "began to contact %d external %s regularly." % (len(servers), "server" if len(servers) == 1 else "servers")
             if servers > {server for _, server in shown}:
@@ -1904,12 +1965,12 @@ class Notices:
         self.write(at, note, hosts[0], message, sub, again=True)
 
     def beacon(self, at, source, found, seen):
-        server, uid, gap, spread, lasted = found[0]
+        server, uid, gap, spread, lasted, each = found[0]
         address, port, protocol = server
         message = "%s contacts %s port %s/%s " % (source, address, port, protocol)
         if gap:
-            message += "every %s, for %.1f hours so far. Half of the gaps are within %.0f %% of that." % (
-                duration(gap), lasted / 3600, max(1, 100 * spread)
+            message += "every %s%s, for %.1f hours so far. Half of the gaps are within %.0f %% of that." % (
+                duration(gap), ", %d times each" % each if each > 1 else "", lasted / 3600, max(1, 100 * spread)
             )
         else:
             message += "all the time, for %.1f hours so far without a pause of more than 2 minutes." % (lasted / 3600)
@@ -1948,7 +2009,7 @@ class Run:
         self.state = State(args.state)
         self.parts, self.connections = Parts(args.parts), Connections(args.conn)
         self.merger = Merger(self.INTERVALS * args.max_hosts * self.ROW)
-        self.volumes, self.limits, self.beacons = Volumes(max_hosts=args.max_hosts), Limits(args.notices_per_day), Beacons()
+        self.volumes, self.limits, self.beacons = Volumes(max_hosts=args.max_hosts), Limits(args.notices_per_day), Beacons(args.max_pairs)
         self.notices = Notices(args.notices, args.suppressions, args.notices_per_day, self.state)
         # What parts has, such as new countries, comes in bursts. New ports are more urgent.
         self.habits = {log: Habits(wait, args.max_hosts, self.notices.suppressed) for log, wait in (("parts", 3600), ("conn", 300))}
@@ -2038,8 +2099,14 @@ class Run:
 
     def look(self):
         """For beacons, once an hour. Returns how many hosts have to wait for the next time."""
-        self.beacons.look(self.beacons.days <= self.args.learn_days, self.notices.suppressed_beacon)
-        return self.notices.beacons(self.beacons)
+        hosts = self.habits["conn"].hosts
+
+        def since(source):
+            host = hosts.get(host_of(source))
+            return host.since if host else math.inf
+
+        news = self.beacons.look(self.beacons.days <= self.args.learn_days, self.notices.suppressed_beacon)
+        return self.notices.beacons(self.beacons, news, since)
 
     def read(self, now):
         """What is new in the logs."""
@@ -2081,9 +2148,10 @@ class Run:
                 self.learn(self.merger.take(math.inf))
                 self.notices.others(self.volumes.until)
                 self.look()
-                while self.beacons.news:
+                while self.beacons.told:
+                    # What would be due a day later
                     self.beacons.told.clear()
-                    self.notices.beacons(self.beacons)
+                    self.look()
                 for log in self.habits:
                     self.tell(log, math.inf)
                 days = max(x.days for x in (self.volumes, *self.habits.values()))
@@ -2259,6 +2327,7 @@ def main():
     run.add_argument("--rows", metavar="FILE", help="the netbase.log to write, with one row for each host and interval")
     run.add_argument("--suppressions", metavar="FILE", help="what is not to be reported: what the Notices have in the field sub")
     run.add_argument("--max-hosts", metavar="N", type=int, default=20000, help="how many hosts to learn (default: 20000)")
+    run.add_argument("--max-pairs", metavar="N", type=int, default=500000, help="how many pairs of a host and a server to watch for beacons (default: 500000)")
     run.add_argument("--once", action="store_true", help="stop at the end of the logs. With --state, the next start goes on from there")
 
     compare = commands.add_parser("compare", help="find out how well it does on your network")
@@ -2278,6 +2347,8 @@ def main():
         args.model = args.model or ["usual", "none"]
     if args.command == "run" and not args.parts and not args.conn:
         parser.error("run needs --parts, --conn or both")
+    if args.command == "run" and min(args.max_hosts, args.max_pairs) < 1:
+        parser.error("--max-hosts and --max-pairs have to be at least 1")
     try:
         globals()["command_" + args.command](args)
     except BrokenPipeError:
