@@ -27,7 +27,7 @@ What each of them supports now, and what is missing:
 | Intervals | ✅ In packet time, the same in all processes. | ✅ In packet time, the same for all workers, even if some lag behind or catch up. |
 | Detection | ✅ `netbase-learn` reads the logs of all processes on the sensor. | ✅ The same with the logs of the manager or logger. |
 | Packets from the far future | ✅ The process raises a Notice and stops observing. What `netbase-learn` knows stays intact. | ✅ The same on the worker that got them. |
-| Restarts | ✅ What was learned outlives them. A SIGKILL loses the open intervals. | ✅ The same. The workers have to wait for the proxies, see the README. |
+| Restarts | ✅ What was learned outlives them. A SIGKILL costs the open interval of that process, a SIGTERM nothing, see the [README](README.md#restarts). | ✅ The same, but a worker only costs the last seconds. The workers have to wait for the proxies. |
 | Zeek | 5.0 and later. | The same, with Broker or ZeroMQ. |
 | Tests | `tests/processes.zeek` (from FIFOs), `tests/learn`. | `tests/cluster.zeek`, `tests/cluster-quiet.zeek`, `tests/proxy.zeek`, `tests/slow-worker.zeek`. |
 
@@ -40,8 +40,9 @@ What follows for the design:
 
 - Anything needing a single, consistent cross-worker view cannot live in worker memory.
 - **What is normal for a host (Phases 3 and 4)** is the business of `netbase-learn`, one program
-  per sensor that reads the logs of all Zeek processes. Nobody else has to see what it learned,
-  so there is nothing to share, and Zeek never waits for it.
+  per sensor that reads the logs of all Zeek processes. Nobody else on the sensor has to see what it
+  learned, so there is nothing to share, and Zeek never waits for it. With a second machine that takes
+  over, there is: see [step 3](#3-state-that-outlives-the-machine-).
 
 ---
 
@@ -114,8 +115,13 @@ everything in Phase 4.
   program has known them. They are set by the number of Notices that are wanted, together with those
   for volumes. Each kind gets the same share of that number, and what one has no use for goes to the
   others.
-- ✅ **What counts:** connections that came about, so a scan does not. Ports come from `conn.log`, for the
-  server and the `uid`. ASNs, countries and software come from `netbase_parts.log`.
+- ✅ **What counts:** connections that came about, so a scan does not. Neither does what a host refuses:
+  a single packet from the port of a server was enough for that to look like a contact. Ports come from
+  `conn.log`, for the server and the `uid`. ASNs, countries and software come from `netbase_parts.log`.
+- ✅ **What Zeek only sees from the middle:** it can take the server for the client then, so such a TCP
+  connection is no new port, and Netbase tells by the ports who is who. That is what is open when Zeek
+  starts, and what goes on after five quiet minutes. In 20 days of the smart home below, it was 347 of
+  184,828 TCP connections.
 - ✅ **What is told once:** all new ports of a host within 5 minutes, and all ASNs, countries or
   software within an hour, are one Notice. With each of these on the same day, the next one takes four
   times as long. If many hosts begin to use the same thing on one day, five of them are reported.
@@ -130,7 +136,8 @@ What changed against the plan, and why:
 - **No Redis, and no detection in Zeek.** The first version (`store.zeek`, `baseline.zeek` and
   `detect.zeek`) kept in Redis what hosts had used. It needed a storage backend that Zeek's packages
   come without, with fixes of our own, built again for every release. `netbase-learn` reads the logs
-  of all processes anyway, so it needs none of that, and works with any Zeek from 5.0 on.
+  of all processes anyway, so it needs none of that, and works with any Zeek from 5.0 on. Redis may come
+  back for what two machines have to share, see [step 3](#3-state-that-outlives-the-machine-).
 - **Not everything that is new.** The first version reported it all. In the captures below, that
   would have been 93 Notices a day with 37 hosts, and 34,000 with 343.
 - **No learning window for each host.** How long a host is known is part of the surprise instead: in
@@ -149,10 +156,10 @@ What changed against the plan, and why:
   | New to a host | 2 Notices a day wanted | 5 | 10 |
   |---|---|---|---|
   | External port 4444/tcp, which nobody uses | 97 % | 99 % | 99 % |
-  | External port 22/tcp | 66 % | 99 % | 99 % |
+  | External port 22/tcp | 69 % | 99 % | 99 % |
   | External UDP port from 32768 up | 19 % | 95 % | 95 % |
-  | Internal port 3389/tcp | 85 % | 97 % | 99 % |
-  | Internal port 22/tcp | 51 % | 93 % | 99 % |
+  | Internal port 3389/tcp | 84 % | 97 % | 99 % |
+  | Internal port 22/tcp | 48 % | 93 % | 99 % |
   | Country that no other host contacts | 75 % | 91 % | 96 % |
   | ASN that no other host contacts | 49 % | 68 % | 83 % |
   | Software that no other host has | 67 % | 88 % | 99 % |
@@ -177,7 +184,7 @@ What changed against the plan, and why:
   such a host use a port that nobody else uses. In its first week, that was never reported, after two
   weeks in 17 of 32 cases, and after four weeks always. With a tenth of the new things in the network, it
   was 12 of 32 cases after one week, and always after two. This is what
-  [step 3](#3-peer-groups-for-first-seen-values-) is for.
+  [step 4](#4-peer-groups-for-first-seen-values-) is for.
 
 ## Phase 4: Learning on the sensor ✅
 
@@ -199,9 +206,14 @@ first part is about rows that can be merged.
   - *Peer groups:* a new host starts with the means of the hosts with the same labels. At first, it
     also has to exceed what these exceed at times. That fades out during 35 days.
   - *Beacons:* contacts with the same external server and port for three hours, with half of the
-    gaps within 35 % of the usual one, or never more than two minutes apart. What was regular before is
-    left out. If four or more hosts contact a server on one day, one of them is reported for all. To
-    leave out such servers would be simpler, but then a few packets with faked senders hide a beacon.
+    gaps within 35 % of the usual one, or never more than two minutes apart. If a beacon makes several
+    connections each time, the gaps from each of these to the second, third, fourth or fifth one after it
+    are regular, so the program looks at those, too. What was regular before is left out. If four or more
+    hosts contact a server on one day, one of them is reported for all. To leave out such servers would be
+    simpler, but then a few packets with faked senders hide a beacon.
+  - *Limits:* everything that the program remembers has one, also in bytes where others decide how long
+    a value is. So nobody can fill the memory of the sensor or hide a host by making its row too long. The
+    README has [what that comes to](README.md#what-it-costs).
 - ✅ **35 days** are what the program remembers. What happens once a month is not unusual.
 - ✅ **flow.zeek**: a few packets with odd sequence numbers no longer count as many GB. A part of a
   connection that the sensor leaves out on purpose still counts.
@@ -247,7 +259,7 @@ ran with the default settings of [river](https://riverml.xyz). So
 
 A forest learns from right answers. The next value of a host is one, but it says little more than
 what its habits are, and an average knows those as well. The verdicts of analysts on the Notices are
-right answers that no average knows: see [step 5](#5-learning-from-the-analysts-).
+right answers that no average knows: see [step 6](#6-learning-from-the-analysts-).
 
 ### What it finds
 
@@ -263,7 +275,7 @@ right answers that no average knows: see [step 5](#5-learning-from-the-analysts-
   the logs, `--once` adds five about servers that would have had to wait for the next day. Without
   learning, both smart home devices in IoT-23 that we tried and that have no malware were reported.
   They contact a server every hour and every 26 minutes.
-  In the smart home of Phase 3, there were 20 in 13 days after a week of learning (avg 1.5 a day). Five
+  In the smart home of Phase 3, there were 21 in 13 days after a week of learning (avg 1.6 a day). Five
   of these were about one device, whose cloud service has another address every few days.
 - **Beacons in large networks:** we put eight days of the three CTU-13 captures on top of each other,
   which is a day of 1,643 hosts. We added 180 beacons, with a contact every minute to every 90 minutes.
@@ -273,24 +285,28 @@ right answers that no average knows: see [step 5](#5-learning-from-the-analysts-
 
   | As if there were | Enough room | 20,000 hosts | 33,000 | 66,000 | 131,000 |
   |---|---|---|---|---|---|
-  | Hosts of the captures with a beacon | 85 | 83 | 82 | 72 | 58 |
-  | Added beacons that were found | 180 | 180 | 178 | 132 | 100 |
+  | Hosts of the captures with a beacon | 87 | 86 | 86 | 75 | 60 |
+  | Added beacons that were found | 180 | 180 | 179 | 130 | 100 |
 
   What is missing at 66,000 hosts are contacts an hour or more apart, and computers that are on for less
   than three hours a day.
 - **Simulated beacons** with 5 % of the contacts missing, found within a day. Up to 15 minutes, that
-  mostly took 3 to 4 hours, and with an hour 9 to 13.
+  mostly took 3 to 4 hours, and with an hour 9 to 14.
 
   | A contact every | exactly, or ±20 % | ±50 % | ±80 % | Cobalt Strike, jitter 50 % | jitter 80 % |
   |---|---|---|---|---|---|
   | 5 to 30 seconds | 100 % | 100 % | 100 % | 100 % | 100 % |
-  | 1 to 15 minutes | 100 % | 100 % | 30 to 48 % | 100 % | 100 % |
-  | hour | 100 % | 88 % | 28 % | 100 % | 72 % |
-  | 2 hours | 55 to 62 % | 35 % | 5 % | 95 % | 48 % |
+  | 1 to 15 minutes | 100 % | 100 % | 85 to 100 % | 100 % | 100 % |
+  | hour | 100 % | 88 % | 32 % | 100 % | 88 % |
+  | 2 hours | 55 to 62 % | 35 % | 5 % | 95 % | 45 % |
 
+- **Several connections each time:** of 416 patterns with 1 to 12 connections, 1 second to 10 minutes
+  apart, four were never found: 12 connections half a minute apart, every half hour or less often.
+  `tests/learn/shapes.py` goes through all of them.
 - **Contacts at random times** are reported if there is hardly ever a pause of two minutes: every
-  20 seconds on average, or more often. From 30 seconds on, it was one pair of host and server in 300
-  a day at most.
+  20 seconds on average, or more often. From 30 seconds on, it was one pair of host and server in 100
+  a day at most. With one to three connections 40 seconds apart each time, and some minutes in between, it
+  was up to 6 in 100.
 - **Volumes:** the program sets its limits while it goes. With 200 addresses of the same ISP, three
   fields and 0.9 Notices a day per 100 hosts as the goal, there were 1.0 in the first four weeks after
   learning, and 0.8 later. That was enough to find 1 GB in nearly nine of ten intervals, and 100 MB in
@@ -308,6 +324,7 @@ right answers that no average knows: see [step 5](#5-learning-from-the-analysts-
 |---|---|
 | Default modules | ✅ btests, on Zeek 9.0, 8.0, 7.2, 7.1, 7.0, 6.2, 6.0 and 5.0 (on 5.0 without those for a cluster of pcap readers). |
 | `netbase-learn` | ✅ btests, on Python 3.7 to 3.13 and with the logs of the Zeek versions above. Public data, see Phases 3 and 4. |
+| Restarts | ✅ By hand, on Zeek 9.0 and 7.2: each kind of process ended in the middle of an interval, with a SIGKILL and a SIGTERM. `netbase-learn` with a copy of its state on another machine. |
 | On a sensor | Still to do ([step 1](#1-some-weeks-on-a-sensor-)): production traffic and packet rates, and real GeoIP databases (the tests used small synthetic ones). |
 
 ---
@@ -329,7 +346,7 @@ the program with `--rows` for six weeks. Note for each Notice whether it was wor
 
 **Done when:** it is known how many Notices a day there were, how many of them were useful, and what
 a host has to do in one interval to be noticed. The model, the limits, how they share the Notices and
-the list of fields are changed or confirmed by that. The notes are a start for step 5.
+the list of fields are changed or confirmed by that. The notes are a start for step 6.
 
 ### 2. SIEM export 🔜
 
@@ -339,7 +356,37 @@ correlate downstream.
 **Done when:** a log from the tests can be indexed with the documented mapping without a
 conflict, and a row and a Notice of the same host can be found through the same field.
 
-### 3. Peer groups for first-seen values 🔜
+### 3. State that outlives the machine 🔜
+
+What `netbase-learn` knows is in a file on one machine. If another one takes over, it starts to learn
+from nothing.
+
+Restarts of Zeek or of the program need nothing that is shared. We ended each kind of process in the middle
+of an interval, without a cluster and in one. What was learned was still there, and from the next interval
+on, everything was complete. Another machine can take over as well if the program is stopped before the file
+is copied. In the traffic of the smart home, it then wrote 114 of the 116 Notices that a single one would
+have written, and 16 without the file.
+
+**Work:** a copy of the file while the program runs, because a machine that fails does not stop anything
+before that. The program can write one each time it has saved its state, once an hour, and only give it its
+name when it is complete. Whatever copies files between the two machines can take it from there. The second
+machine then knows everything but the last hour. That takes no server, and the two programs do not have to
+reach each other.
+
+**Done when:** a machine takes over with the last copy at any moment, and reports what a single one would
+have, except for what the first one learned after that copy.
+
+**To decide:**
+
+- Whether both machines get traffic at the same time. Then each of them only knows a part of what a host does.
+  One program can read the logs of both, or they have to share what they know all the time. That is what
+  Redis is good for: with a database of its own, and a hard limit on what Netbase stores there, because
+  others may use the same server.
+- How much a crash may cost. Without a cluster, it is the open interval of that process. Zeek could write its
+  part every minute instead of every five, because `netbase-learn` puts all parts of an interval together
+  anyway.
+
+### 4. Peer groups for first-seen values 🔜
 
 `netbase-learn` compares the numbers of a new host with those of the hosts with the same labels. For
 what is new, it goes by all hosts instead. A port that all domain controllers use is no surprise if
@@ -350,7 +397,7 @@ sooner.
 **Done when:** a test shows both of these, and most ports that nobody else uses are reported if a host
 that turned up the day before uses them.
 
-### 4. TLS fingerprints 🔜
+### 5. TLS fingerprints 🔜
 
 The number of unique JA4 fingerprints per host, and a new fingerprint as another first-seen
 value. As an optional module that needs FoxIO's Zeek package, so that the core stays free of
@@ -362,7 +409,7 @@ test, and the second one is reported as new.
 **To decide:** which fingerprints. JA4 is under a BSD license, the others of the JA4+ family
 are under the FoxIO License, which does not cover selling them as part of a service.
 
-### 5. Learning from the analysts 🔜
+### 6. Learning from the analysts 🔜
 
 The limits treat all Notices alike, and the only feedback is a list of suppressions. If the
 analysts' verdicts come back from the SIEM (worth a look or not), a model can learn from them which
@@ -384,9 +431,9 @@ the useful ones further up than the order by score does.
 - A host that begins to accept connections on another port. `conn.log` has what it takes.
 - A cloud service that changes its address is another beacon each time. The name of the server, from
   `ssl.log` or `dns.log`, would tell that it is the same.
-- What `netbase-learn` knows is in a file on one machine. If another one takes over, that starts to
-  learn from nothing. A way to copy the file while the program runs would help.
 - A connection of a host to itself counts twice.
+- `Netbase::max_open_observations` does not limit the hosts of a single interval. A flood with false internal
+  addresses can fill the memory of a Zeek process, with 8 kB for each of them.
 - Offer the fixes for Zeek's own Redis backend to the Zeek project. It crashes Zeek if it loses the
   connection at the wrong moment, as of 7.2.2, 8.0.12 and 9.0.2. The patches are in the directory
   `redis-backend` of commit 9797e4b.

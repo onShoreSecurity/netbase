@@ -125,6 +125,8 @@ Then start the program, for example with this as `/etc/systemd/system/netbase-le
 ```
 [Unit]
 Description=Learns what is normal for the hosts that Netbase observes
+# The service that runs Zeek. It ends before the program then, see "Restarts" below.
+Before=zeek.service
 
 [Service]
 ExecStart=/opt/zeek/bin/netbase-learn run \
@@ -135,6 +137,8 @@ ExecStart=/opt/zeek/bin/netbase-learn run \
     --state /var/lib/netbase-learn/state.db
 Restart=on-failure
 RestartSec=60
+# Enough to finish and to save everything, even if all tables are full
+TimeoutStopSec=300
 # Any account that can read the logs of Zeek
 User=zeek
 # These are created for that account. The program writes nowhere else, and needs no network.
@@ -170,9 +174,11 @@ WantedBy=multi-user.target
   the earlier version, give the file its name back.
 * Hours and weekends are those of the time zone of the machine. If the network is somewhere else,
   add `Environment=TZ=America/Chicago`, for example, to the service.
-* The program has room for 20,000 hosts (`--max-hosts`). Addresses that only answer get no more than
-  half of it, because a firewall can answer for all addresses of a network. If there is no room, hosts
-  that have been away for longer than they were there are forgotten, once a day.
+* The program has room for 20,000 hosts (`--max-hosts`), and for 500,000 pairs of a host and a server
+  that it contacts again and again (`--max-pairs`). Both also limit its [memory](#what-it-costs).
+  Addresses that only answer get no more than half of the room for hosts, because a firewall can answer
+  for all addresses of a network. If there is no room, hosts that have been away for longer than they
+  were there are forgotten, once a day.
 * Earlier versions looked for new things in Zeek itself and kept them in Redis. That is gone, and Zeek
   does not start with what is left of it in your configuration: `@load netbase/detect` (or `baseline`,
   or `store`), and any `redef` of their options, such as `Netbase::learning_mode` or
@@ -190,16 +196,19 @@ WantedBy=multi-user.target
   weeks, the next one is a surprise, above all if no other host uses it. For a host in a peer-to-peer
   network, which uses new ones all the time, it is none. What is to be expected of a host every ten days
   is never reported. Neither is an ASN, a country or software that more than a quarter of the others use.
-* **Ports** count once a connection has come about, so those of a scan do not. All that are new to a
-  host within 5 minutes are one Notice. It has the server and the `uid` of the most unusual one, and
-  in `ts` the time of the first one. If there are more on the same day, the next Notice is about
+* **Ports** count once a connection has come about, so those of a scan do not. Zeek must have seen how it
+  began. Otherwise, as with those that are open during a [restart](#restarts), it can take the server for
+  the client. What a host only refuses, with a RST or an ICMP error, brings no new port, country or ASN and
+  no beacon, even if `conn.log` has the host as the originator. All ports that are new to a host within 5
+  minutes are one Notice. It has the server and the `uid` of the most unusual one, and in `ts` the time at
+  which the first of these connections ended. If there are more on the same day, the next Notice is about
   20 minutes, the one after that about 80, and so on. So there are at most five a day about the external
-  ports of a host, and five about the internal ones, but the last of them come hours after the traffic.
-  UDP ports from 32768 up count as one, `32768-65535/udp`, because calls and the like use another one
-  each time. Only 51820, that of WireGuard, counts by itself. The late answer of a server, which Zeek
-  takes for a new connection to such a port, does not count. TCP ports from 32768 up on an internal
-  server also count as one, `32768-65535/tcp on 10.1.0.98`, because Windows gives other ones to its
-  services whenever it starts.
+  ports of a host, and five about the internal ones, but the last of them come hours after the traffic. UDP
+  ports from 32768 up count as one, `32768-65535/udp`, because calls and the like use another one each
+  time. Only 51820, that of WireGuard, counts by itself. The late answer of a server, which Zeek takes for
+  a new connection to such a port, does not count. TCP ports from 32768 up on an internal server also count
+  as one, `32768-65535/tcp on 10.1.0.98`, because Windows gives other ones to its services whenever it
+  starts.
 * **ASNs, countries and software** are reported about an hour after the connection, all new ones of a
   host together. Those that follow on the same day take 4 hours, and then 16. The Notice has the start of
   the interval, but no server. `conn.log` tells what this host contacted then. Software counts as new if
@@ -218,23 +227,46 @@ WantedBy=multi-user.target
   use the same thing, the first five are reported, and the fifth Notice says that there will be no more
   about that today.
 * **Beacons** are reported after three hours and at least 12 contacts, even if each gap is up to
-  50 % shorter or longer than the period. Contacts without a pause of more than two minutes for three
-  hours are reported as well. DNS and NTP are not, and neither is what was already regular while the
-  program learned. If four or more hosts contact a server on the same day, one Notice stands for all
-  of them, and says so. Beacons come on top of the 10 a day. A host gets one Notice a day for all of
-  its beacons, with up to 50 servers in it. After the 50th Notice of a day, there is one every hour that
-  has 50 servers of as many other hosts as it can. The hosts that are left follow an hour later, and the
-  servers that are left a day later.
-* **Cost:** little. With 5,000 active hosts in the logs of four Zeek processes, an interval of five
-  minutes takes a second and 270 MB of memory (avg 54 kB per host). With 20,000 hosts, it is 5 to 6 s
-  and 730 MB (avg 37 kB). A million connections take 5 s in Zeek's own format and 9 s as JSON. If
-  thousands of hosts contact the same servers again and again, that is 12 and 19 s. Every server that a
-  host contacts again and again takes 0.8 to 3.8 kB more, depending on how often that is. There is room
-  for 500,000 of these, so all of them take no more than 1.9 GB. Every port, ASN, country or software
-  that a host used in the last 35 days takes 130 bytes. In the file with the state, a host has 8 kB, and
-  each of these servers 0.1 to 4 kB. That takes twice the room on the disk, because of SQLite's journal.
-  Packets from false internal addresses can make all this more. With 300,000 addresses in an interval, it
-  takes 900 MB and 9 s, and a beacon that somebody makes up takes 1.5 kB until there is a Notice about it.
+  50 % shorter or longer than the period. There can be several connections each time. Contacts without a
+  pause of more than two minutes for three hours are reported as well. DNS and NTP are not, and neither
+  is what was already regular while the program learned. If four or more hosts contact a server on the
+  same day, one Notice stands for all of them, and says so. Beacons come on top of the 10 a day. A host
+  gets one Notice a day for all of its beacons, with up to 50 servers in it. After the 50th Notice of a
+  day, there is one every hour that has 50 servers of as many other hosts as it can. Hosts that the
+  program has known for longest come first. Those that are left follow an hour later, and the servers that
+  are left a day later.
+
+## What it costs
+
+One core is enough for the program. These figures are from one with 2.3 GHz:
+
+* With 5,000 active hosts in the logs of four Zeek processes, an interval of five minutes takes half a
+  second and 230 MB of memory (avg 46 kB per host). With 20,000 hosts, it is 2 to 3 s and 590 MB
+  (avg 29 kB).
+* A million connections take 15 s in Zeek's own format and 20 s as JSON. If hosts contact the same servers
+  again and again, it is 22 and 27 s, and each of these pairs of a host and a server takes 0.8 to 4 kB.
+* Once an hour, the program looks for beacons. For 500,000 pairs, that takes 7 s if they had 15 contacts
+  each, 26 s with 40, and a little over 3 minutes with 360, which is as many as it remembers. No other
+  lines are read meanwhile.
+* A row that `--rows` writes has 0.4 to 0.8 kB. For 1,000 hosts that are active all day, that is up to
+  230 MB a day.
+
+Everything that the program remembers has a limit, also if somebody floods it with packets from false
+addresses. This is the most that it takes with the defaults. Then all tables are full, all addresses are
+IPv6, and all names of software are as long as they can be:
+
+| | Memory | State file |
+|---|---|---|
+| 20,000 hosts (`--max-hosts`): what is usual, what they used, and what is not complete yet | 3.5 GB (avg 175 kB per host) | 2.5 GB (avg 123 kB) |
+| 500,000 pairs (`--max-pairs`): their contacts, and as many beacons that are known | 2.1 GB (avg 4.2 kB per pair) | 2.1 GB (avg 4.3 kB) |
+| Everything else | 0.3 GB | 0.1 GB |
+| Together | 5.9 GB | 4.7 GB |
+
+With ordinary addresses and names, full tables take 4.7 GB and 2.9 GB. While the state is saved, it takes
+twice the room on the disk, because of SQLite's journal. Up to 1 GB of the memory is for the rows that
+wait for a process that is behind. If there are more, the program goes on without it, and what it logs
+later is judged by itself. Zeek has no limit for the hosts in one interval. Each of them takes about 8 kB
+there.
 
 ## What it cannot see
 
@@ -244,8 +276,9 @@ WantedBy=multi-user.target
   the first week of a host, in half of all cases after two weeks, and always after four. With a tenth
   of the new things in that network, it was always reported after two. Beacons do not depend on that.
 * **Connections that stay open,** because Zeek only logs them when they are over. A shell that stays
-  open for days turns up as a new port after that. It is a single contact and no beacon, but it
-  counts in `long_conns`.
+  open for days turns up as a new port after that. It does not if Zeek crashes or gets a SIGKILL
+  meanwhile, because the next process does not see how it began. It is a single contact and no beacon,
+  but it counts in `long_conns`.
 * **New things among many others:** if a host has something new every day that no other host uses, that
   is what is normal for it. One day with many new things only delays what comes after them.
 * **Less of a surprise than others:** the fewer Notices are wanted, the more is left out. In a simulated
@@ -268,8 +301,8 @@ WantedBy=multi-user.target
   that it contacts again and again. In a university network, there are 45 of them for each host, so that
   is enough for 11,000 hosts. If there are more, the pairs go first that had no contact for three times as
   long as usual, and then those with the fewest contacts. Beacons go on, so most of them stay. With the
-  hosts of that network and a sixth of the room that they need, the program still found the beacons of 72
-  hosts instead of 85. The first ones to be missed have an hour or more between two contacts, or are from
+  hosts of that network and a sixth of the room that they need, the program still found the beacons of 75
+  hosts instead of 87. The first ones to be missed have an hour or more between two contacts, or are from
   computers that are on for less than three hours a day. The program warns on each day on which a pair
   has to go.
 * **Beacons behind very many other contacts:** if there are more than 3.4 million new pairs of a host
@@ -278,10 +311,16 @@ WantedBy=multi-user.target
   from your network can do that. Contacts of pairs that are not new also hide a beacon if there are more
   than 500,000 of them, real or not, for each of its own. For one every ten minutes, that is 800 a second,
   and no less for one that comes more often.
-* **Beacons among many made-up ones:** the hourly Notices list 50 hosts each, in the order in which their
-  beacons were found. If somebody makes up beacons of 12,000 false internal addresses, which takes 19
-  packets a second for three and a half hours, a real one that begins meanwhile is only named ten days
-  later. The Notices say how many hosts follow.
+* **Beacons among many made-up ones:** somebody can send packets from false internal addresses that look
+  like beacons. After the 50th Notice of a day, an hourly one lists 50 hosts, and those that the program has
+  known for longest come first. So new addresses do not delay a real beacon. Those of real hosts that were
+  there for longer do: with 300 of these, it was named after 28 hours instead of 4.
+* **Beacons that make many connections each time:** of 416 patterns with 1 to 12 connections each time, four
+  were never found. They have 12 connections half a minute apart, every half hour or less often. With
+  8 or more that are further apart, it can take twice as long as with one. The period in the Notice can be
+  that of the connections then.
+* **Fast beacons whose connections are spread over several Zeek processes,** if one of these is more than
+  two hours behind. That is about those with 10 to 30 seconds from one contact to the next.
 * **Servers next to known ones:** if a host has a beacon to a server, another one in the same /24
   (IPv6: /64) and on the same port is not new, and neither is another UDP port of the same server. If
   many hosts contact both, one Notice stands for both.
@@ -441,7 +480,8 @@ path. `testing/scripts/cluster` does that. Zeek's own tests do it, too, for exam
   if the other one is not up. So start the manager first, then the proxies, and end them in the
   opposite order. A worker that stops with ten thousand open connections can lose some of its last
   observations if the machine is busy. Up to Zeek 7.1, a node that does not find another one only
-  tries again after a minute. Let the workers wait for the proxies (Zeek 6.0 and later):
+  tries again after a minute. With `ZEEK_DEFAULT_CONNECT_RETRY=1` in the environment of all nodes, it is a
+  second. Let the workers wait for the proxies (Zeek 6.0 and later):
 
   ```
   @if ( Cluster::is_enabled() && Cluster::local_node_type() == Cluster::WORKER )
@@ -482,8 +522,44 @@ path. `testing/scripts/cluster` does that. Zeek's own tests do it, too, for exam
   are packets from after its end, and then a few hosts at a time.
 * **Stopping:** Zeek logs the open intervals at the end of its input, and on a SIGTERM while
   packets come in. It does not react to a SIGTERM while it waits for a packet, so end the program
-  that writes to the FIFO first. A SIGKILL loses the open interval of every host, and what is not
-  logged yet of the one before. What `netbase-learn` knows is safe.
+  that writes to the FIFO first. The next section tells what a SIGKILL costs.
+
+## Restarts
+
+What `netbase-learn` knows is in a file of its own, so it outlives every restart. If Zeek ends on a
+SIGTERM, all that is missing is what passes until it is back.
+
+A new Zeek process starts the logs in its directory over. The program looks for new lines four times a
+second, so it has usually read the old ones by then, even with 20,000 hosts in the open interval. If both
+end, such as with the machine, the program has to be the last one, and reads the logs once more. `Before=`
+in the service above does that. To rotate the logs does not help, because Zeek writes its last lines after
+that.
+
+If something crashes or gets a SIGKILL, this is missing, too:
+
+| | Volumes, ASNs, countries and software | New ports and beacons |
+|---|---|---|
+| A process without a cluster | What it saw since the interval began, and what it had not logged yet of the one before | Connections that ended in the last 6 seconds |
+| A worker | The last 6 seconds | Connections that ended in the last 6 seconds |
+| A proxy | What it had of the open interval, which is that of some of the hosts | Nothing |
+| The manager or logger | What it got in the last seconds | What it got in the last seconds |
+| All of a cluster | The open interval | Connections that ended in the last 6 seconds |
+| `netbase-learn` | Nothing | Nothing |
+
+All intervals that begin later are complete.
+
+* **Connections that go on after the restart** are others for the new process, so after a SIGTERM they count
+  twice. It does not see how they began, and can take the server for the client. For TCP, Netbase puts that
+  right if the port of the server is below 32768 and that of the client is not. `conn.log` still has them the
+  wrong way round. They are no new ports in any case. With UDP, `32768-65535/udp` can turn up as a new port
+  of the server, if no other connection to it ended on that day or the day before.
+* **The program** goes on where it stopped, also in a log that was rotated in the meantime. If it was away for
+  more than five weeks, learning starts over.
+* **Another machine** can take over with a copy of the state file. Its logs can be in other places. Stop the
+  program before you copy the file, because you could otherwise get one that is half written. With the traffic
+  of a smart home, the second machine wrote 114 of the 116 Notices that a single one would have written after
+  that moment. Without the file, it was 16. `ROADMAP.md` has what is missing for
+  [two machines that take over from each other](ROADMAP.md#3-state-that-outlives-the-machine-).
 
 # Testing
 
