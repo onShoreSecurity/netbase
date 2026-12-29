@@ -48,6 +48,10 @@ export {
 
     ## A row has no more than this many unique values with the same name.
     const max_part_values = 1000 &redef;
+
+    ## No value has more than this many bytes.  How long the names of software and servers are is up to the
+    ## hosts, and netbase-learn leaves out lines with more than 8 MB.
+    const max_part_value_size = 200 &redef;
 }
 
 # After the modules are finished with the fields, and before the row is written.
@@ -80,7 +84,7 @@ event Netbase::log_observation(obs: observation) &priority=-5
                         p$more += fmt("%s=%d", name, |values| - listed);
                         break;
                         }
-                    p$values += name + "=" + v;
+                    p$values += name + "=" + sub_bytes(v, 1, max_part_value_size);
                     ++listed;
                     }
                 break;

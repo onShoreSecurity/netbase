@@ -13,6 +13,7 @@ Truncated by logrotate: []
 Zeek goes on where it was, after 3 zeros: ['13', '14']
 The same with a log that was longer than any line: ['yyyyyyyyyyyyyyyyy15']
 After that: ['xxxxxxxxxxxxxxxxxxxx', 'xxxxxxxxxxxxxxxxxxxx', 'ne that is too long', '16']
+All of it is read: ['f the longest row"}']
 Started again,
   while a line is not finished: ['17']
   twice: ['188']

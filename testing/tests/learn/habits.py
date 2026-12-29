@@ -40,7 +40,7 @@ class Network:
             self.say()
             host = self.habits.meet(address)
             for port in ports if host else ():
-                self.habits.add(host, kind, address, port, shown % port, server and (server, port, "tcp"), "C1")
+                self.habits.add(BEGIN + at, host, kind, address, port, shown % port, server and (server, port, "tcp"), "C1")
         return self
 
     def news(self, at=None):
@@ -277,13 +277,48 @@ network.news(4 * DAY)
 network.use(5 * DAY, "10.1.0.1", *("%d/udp" % i for i in range(100, 150)))
 print("  After a scan of 50 ports, there is something to say about %d." % len(network.habits.news["10.1.0.1", "ext_port"].found))
 
+
+def sizes(habits):
+    """How many values of each kind the hosts have."""
+    return ", ".join(" ".join(str(len(values)) for values in (*host.used.values(), host.asked)) for host in habits.hosts.values())
+
+
+print("There is also one for all hosts together. Those with the most of a kind forget some, and those that nobody used for longest go first:")
+network = Network(4, max_hosts=4)
+habits = network.habits
+habits.VALUES = 25
+print("  Ports of each host, and ports on which others contacted it:", sizes(habits))
+for host in habits.hosts.values():
+    for i in range(int(host.name[-1]) * 3):
+        habits.remember("asked", host.asked, str(5000 + i))
+network.use(DAY, "10.1.0.3", *("%d/udp" % i for i in range(20)))
+network.use(DAY, "10.1.0.4", *("%d/udp" % i for i in range(20, 40)))
+network.use(DAY, "10.1.0.4", *("%d/udp" % i for i in range(20, 23)))
+network.use(DAY, "10.1.0.2", *("%d/tcp" % i for i in range(9)), kind="int_port")
+network.use(DAY, "10.1.0.1", *("%d/tcp" % i for i in range(17)), kind="int_port")
+print("  With these, there is no room for more: %s. In all: %d" % (sizes(habits), habits.total))
+network.use(DAY, "10.1.0.1", "17/tcp", kind="int_port")
+print("  With one more: %s. In all: %d" % (sizes(habits), habits.total))
+print("  Left of the ports of the last host:", *(x[:-4] for x in habits.hosts["10.1.0.4"].used["ext_port"]))
+print("  And of those on which others contacted it:", *habits.hosts["10.1.0.4"].asked)
+
+print("What waits to be reported is limited, too. If there is more, the oldest news is complete at once:")
+network = Network(4, max_hosts=4)
+network.habits.WAITING = 2
+network.until(3 * DAY)
+network.news(3 * DAY)
+for i, n in (1, 2), (2, 3), (3, 3), (4, 5):
+    network.use(3 * DAY + i, "10.1.0.%d" % i, *("%d/tcp" % port for port in range(n)))
+    print("  after %d s: %d ports wait." % (i, network.habits.waiting), *network.news(3 * DAY + i))
+print("  after an hour: %d." % network.habits.waiting, *network.news(3 * DAY + HOUR), "%d are left." % network.habits.waiting)
+
 print("A clock that was wrong:")
 network = Network()
 network.until(3 * DAY)
 network.use(3 * DAY, "10.1.0.1", "22/tcp")
 network.habits.set_back(BEGIN + 2 * DAY)
 habits = network.habits
-print("  day %d," % ((habits.now - BEGIN) // DAY), habits.day - BEGIN // DAY, "news:", len(habits.news), end=", ")
+print("  day %d," % ((habits.now - BEGIN) // DAY), habits.day - BEGIN // DAY, "news:", len(habits.news), habits.waiting, end=", ")
 print("hosts last seen on day", *{host.last - BEGIN // DAY for host in habits.hosts.values()}, end=", ")
 print("ports", *{day - BEGIN // DAY for host in habits.hosts.values() for day in host.used["ext_port"].values()}, end=", ")
 print("the last new one after %.1f days" % ((habits.hosts["10.1.0.1"].recent["ext_port"][-1][0] - BEGIN) / DAY))
@@ -296,25 +331,31 @@ network.habits.set_back(BEGIN + 2 * DAY)
 network.news()
 print("  all days with something new were at once:", *network.use(2 * DAY, "10.1.0.1", "22/tcp").news(20 * DAY))
 
-print("Whatever happens, the number of hosts that use something is right:")
+print("Whatever happens, the number of hosts that use something is right, and that of all these things:")
 habits = learn.Habits(300, max_hosts=30)
-habits.MOST = 12
+habits.MOST, habits.VALUES, learn.warn = 12, 7, lambda *_: None
 for i in range(30000):
     # Some days are left out, and some rows are late.
     habits.begin(BEGIN + (i // 100 + i // 2000 * 20 - random.random()) * DAY)
     address = "10.1.0.%d" % (random.expovariate(0.1) + i / 1000)
     host = habits.meet(address, opens=random.random() < 0.8)
     if host:
-        habits.add(host, random.choice(["ext_port", "int_port"]), address, "%d/tcp" % random.expovariate(0.05), "")
+        habits.add(0, host, random.choice(["ext_port", "int_port"]), address, "%d/tcp" % random.expovariate(0.05), "")
     if i % 7 == 0:
         list(map(habits.score, habits.due()))
+    if host and random.random() < 0.3:
+        habits.remember("asked", host.asked, str(5000 + int(random.expovariate(0.05))))
     if i % 1000 == 999:
         users = collections.Counter((kind, x) for host in habits.hosts.values() for kind in host.used for x in host.used[kind])
+        total = sum(users.values()) + sum(len(host.asked) for host in habits.hosts.values())
+        waiting = sum(len(news.found) for news in habits.news.values())
         old = max(habits.day - day for host in habits.hosts.values() for used in host.used.values() for day in used.values())
         most = max(len(used) for host in habits.hosts.values() for used in host.used.values())
         if (users, old <= learn.DAYS, most <= habits.MOST, len(habits.hosts) <= 30) != (habits.users, True, True, True):
             print("  wrong after", i)
-print("  %d hosts, %d ports" % (len(habits.hosts), len(habits.users)))
+        if (total, waiting, total <= 30 * habits.VALUES) != (habits.total, habits.waiting, True):
+            print("  wrong numbers after", i)
+print("  %d hosts, %d ports, %d in all" % (len(habits.hosts), len(habits.users), total))
 
 print("Nothing scores higher than what is said to be the highest, apart from the part that is chance:")
 most = {}

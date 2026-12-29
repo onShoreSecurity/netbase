@@ -71,6 +71,11 @@ read("The same with a log that was longer than any line:")
 write("x" * 250 + "end of a line that is too long\n16\n")
 read("After that:")
 learn.Tail.LONGEST = longest
+start()
+# Names that are no text: see parts.zeek. In the log, each byte of these takes five characters.
+names = ["%s=%03d%s" % (name, i, r"\xff" * 197) for name in ("software", "updated_software", "dns_ext_rrs", "dns_int_rrs", "tls_sni") for i in range(1000)]
+write(json.dumps({"values": names, "end": "of the longest row"}) + "\n")
+read("All of it is read:")
 
 print("Started again,")
 write("17\n18")

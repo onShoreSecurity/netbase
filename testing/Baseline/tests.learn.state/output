@@ -8,6 +8,8 @@ parts.patterns: the same
 parts.tails: the same 
 connections.patterns: the same 
 connections.tails: the same 
+merger.room: the same 
+merger.waiting: the same 
 merger.open: the same 
 merger.writers: the same 
 merger.length: the same 
@@ -48,8 +50,10 @@ habits from parts.max_hosts: the same
 habits from parts.suppressed: the same 
 habits from parts.hosts: the same 
 habits from parts.users: the same 
+habits from parts.total: the same 
 habits from parts.news: the same 
 habits from parts.queue: the same 
+habits from parts.waiting: the same 
 habits from parts.now: the same 
 habits from parts.day: the same 
 habits from parts.since: the same 
@@ -60,8 +64,10 @@ habits from conn.max_hosts: the same
 habits from conn.suppressed: the same 
 habits from conn.hosts: the same 
 habits from conn.users: the same 
+habits from conn.total: the same 
 habits from conn.news: the same 
 habits from conn.queue: the same 
+habits from conn.waiting: the same 
 habits from conn.now: the same 
 habits from conn.day: the same 
 habits from conn.since: the same 

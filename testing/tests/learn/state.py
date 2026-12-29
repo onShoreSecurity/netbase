@@ -155,6 +155,7 @@ def now(day):
     print("    asked on %d UDP ports, last on day %d" % (len(asked), max(asked) - BEGIN // DAY))
     assert max(beacons.seen.began, beacons.seen.day) <= beacons.now
     assert all(done <= learn.time.time() for done, _ in run.merger.writers.values())
+    assert run.merger.room == 10 * args.max_hosts * 5000
     times = [json.loads(line)["ts"] for line in open("notice.log")]
     print("    Notices: %d, the last one on day %.1f" % (len(times), (times[-1] - BEGIN) / DAY))
 

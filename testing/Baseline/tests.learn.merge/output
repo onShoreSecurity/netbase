@@ -18,6 +18,24 @@ Quiet for a day: nothing
 The first interval turns up last: 
   300: 10.1.0.1 {'starttime': 300, 'endtime': 301, 'total_conns': 2}
   600: 10.1.0.1 {'starttime': 600, 'endtime': 601, 'total_conns': 1}
+What a host counts as, in bytes: 860, and with more fields and values: 1926
+There is room for 3 hosts, counted in each interval: nothing
+With one more, the first interval does not wait any longer: 
+  300: 10.1.0.1 {'starttime': 300, 'endtime': 301, 'total_conns': 1}
+  300: 10.1.0.2 {'starttime': 300, 'endtime': 301, 'total_conns': 1}
+What comes too late for it: nothing
+Which is another part then: 
+  300: 10.1.0.1 {'starttime': 300, 'endtime': 301, 'total_conns': 2}
+  600: 10.1.0.1 {'starttime': 600, 'endtime': 601, 'total_conns': 2}
+  600: 10.1.0.2 {'starttime': 600, 'endtime': 601, 'total_conns': 1}
+  waiting: 0
+There is room for these two: nothing
+One of them turns out to have 8 values. These take more room than another host: 
+  900: 10.1.0.1 {'starttime': 900, 'endtime': 901, 'total_conns': 1}
+  The same values do not take it twice: True
+After that: 
+  1200: 10.1.0.1 {'starttime': 1200, 'endtime': 1201, 'ext_port_cnt': 8, 'total_conns': 1}
+  waiting: 0
 The log of a process that did not get to the end of an interval:
 {"address": "10.1.0.1", "starttime": 1700000100, "endtime": 1700000200, "total_conns": 7}
 {"address": "10.1.0.2", "starttime": 1700000100, "endtime": 1700000200, "total_conns": 7}

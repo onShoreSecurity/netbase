@@ -9,10 +9,14 @@ There is, in a new log: {"n": 3}|{"n": 4}|{"n": 5}|
 netbase-learn: cannot write to x.log, but keeps trying: File too large
 Killed, and so it does not know what it did. Only what was written is not written again: {"n": 3}|{"n": 4}|{"n": 5}|{"n": 4}|{"n": 6}|{"n": 5}|
 netbase-learn: cannot write to x.log, but keeps trying: File too large
-netbase-learn: 5 rows wait for x.log. The first ones are lost.
+All of these can wait. But for one more, the first one has to go:
+netbase-learn: 6 rows wait for x.log. The first ones are lost.
 Everything written: True
-Not more than 3 wait: {"n": 3}|{"n": 4}|{"n": 5}|{"n": 4}|{"n": 6}|{"n": 5}|{"n": 9}|{"n": 10}|{"n": 11}|
-But more than that can be written at once: {"n": 3}|{"n": 4}|{"n": 5}|{"n": 4}|{"n": 6}|{"n": 5}|{"n": 9}|{"n": 10}|{"n": 11}|{"n": 12}|{"n": 13}|{"n": 14}|{"n": 15}|{"n": 16}|{"n": 17}|
+The rest is there: {"n": 3}|{"n": 4}|{"n": 5}|{"n": 4}|{"n": 6}|{"n": 5}|{"n": 7}|{"n": 8}|{"n": 10}|{"n": 11}|{"n": 9}|
+But more than that can be written at once: {"n": 3}|{"n": 4}|{"n": 5}|{"n": 4}|{"n": 6}|{"n": 5}|{"n": 7}|{"n": 8}|{"n": 10}|{"n": 11}|{"n": 9}|{"n": 12}|{"n": 13}|{"n": 14}|{"n": 15}|{"n": 16}|{"n": 17}|
+  at once: ['{"n": 30}\n', '{"n": 31}\n']
+  at once: ['{"n": 32}\n', '{"n": 33}\n']
+  at once: ['{"n": 34}\n']
 netbase-learn: cannot write to x.log, but keeps trying: File too large
 netbase-learn: 5 rows wait for x.log. The first ones are lost.
 If it happens again, it says so again. Everything written: True

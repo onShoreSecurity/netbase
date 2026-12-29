@@ -85,6 +85,8 @@ LARGEST = 1 << 53  # no number in the logs is as large as that, unless it is dam
 class Observation:
     """What is known of a host in an interval, from the parts that the processes wrote."""
 
+    __slots__ = "start", "end", "counts", "values", "more", "stats"
+
     def __init__(self, row, largest=LARGEST):
         """From one part. Raises one of BAD_LINE if it is damaged. The sums of several parts can be larger."""
         self.start, self.end = row["starttime"], row["endtime"]
@@ -116,6 +118,11 @@ class Observation:
                 (n, total, low, high), (n0, total0, low0, high0) = numbers, self.stats[name]
                 numbers = n + n0, total + total0, min(low, low0), max(high, high0)
             self.stats[name] = numbers
+
+    def size(self):
+        """The bytes of memory that it can take. That is up to a host: it can have thousands of values."""
+        fields = len(self.counts) + 3 * len(self.stats) + 3 * len(self.values)
+        return 800 + 60 * fields + sum(150 + len(value) for values in self.values.values() for value in values)
 
     def part(self):
         """The same as a row."""
@@ -152,7 +159,8 @@ def number(text, largest):
 def pairs(entries):
     for entry in entries:
         name, _, value = entry.partition("=")
-        yield name, value
+        # The names are the same in all rows.
+        yield sys.intern(name), value
 
 
 def count_of(name):
@@ -167,7 +175,9 @@ class Merger:
     PATIENCE = 2  # how long one has not written anything
     BEHIND = 12  # how far one is behind the others, in the time of the traffic
 
-    def __init__(self):
+    def __init__(self, room=math.inf):
+        self.room = room  # bytes. If the observations take more, the oldest interval does not wait any longer.
+        self.waiting = 0  # bytes that they take
         self.open = {}  # the start and the length of an interval: {address: Observation}
         self.writers = {}  # each process: how far it is, and when it last wrote anything
         self.length = 0  # of the last interval
@@ -181,10 +191,11 @@ class Merger:
             done = row["done_until"]
         else:
             hosts = self.open.setdefault((row["starttime"] // length * length, length), {})
-            if row["address"] in hosts:
-                hosts[row["address"]].add(row["observation"])
-            else:
-                hosts[row["address"]] = row["observation"]
+            host = hosts.setdefault(row["address"], row["observation"])
+            if host is not row["observation"]:
+                self.waiting -= host.size()
+                host.add(row["observation"])
+            self.waiting += host.size()
         self.writers[writer] = done, heard
 
     def complete(self, now=0):
@@ -207,8 +218,10 @@ class Merger:
     def take(self, until):
         """The intervals that end until then, in order."""
         for interval in sorted(self.open):
-            if sum(interval) <= until:
-                yield interval, self.open.pop(interval)
+            if sum(interval) <= until or self.waiting > self.room:
+                hosts = self.open.pop(interval)
+                self.waiting -= sum(host.size() for host in hosts.values())
+                yield interval, hosts
 
 
 def is_done(row):
@@ -601,6 +614,9 @@ class Habits:
     LONGER = 4  # times: how much longer it takes for News to be complete with each of the same day
     RECENT = 12  # so many days with something new tell what is to be expected of a host
     MOST = 1000  # values of a kind that are remembered for a host
+    # For each host that there is room for: values that are remembered, of all kinds, and values that wait
+    # until the News are complete.
+    VALUES, WAITING = 100, 25
 
     def __init__(self, wait, max_hosts=20000, suppressed=lambda source, what, server: False):
         # Seconds: what is new to a host within this time is reported together. That gets longer with
@@ -611,8 +627,10 @@ class Habits:
         self.suppressed = suppressed  # what is not to be reported is not counted as new, either
         self.hosts = {}
         self.users = collections.Counter()  # kind and value: how many hosts use it
+        self.total = 0  # how many values all of them have
         self.news = {}  # host and kind: what is not complete yet
         self.queue = []  # when that will be the case, a heap
+        self.waiting = 0  # values in the news
         self.now = self.day = 0
         self.since = 0  # when learning began
         self.days = 0  # how many days were learned before this one
@@ -632,7 +650,7 @@ class Habits:
         for name, host in list(self.hosts.items()):
             for kind, values in host.used.items():
                 self.forget(kind, values, [value for value, last in values.items() if day - last > DAYS])
-            host.asked = {port: last for port, last in host.asked.items() if day - last <= 1}
+            self.forget("asked", host.asked, [port for port, last in host.asked.items() if day - last > 1])
             if day - host.last > DAYS:
                 del self.hosts[name]
         self.days += 1
@@ -640,11 +658,45 @@ class Habits:
             self.days, self.since = 0, self.now
 
     def forget(self, kind, values, old):
+        self.total -= len(old)
         for value in old:
             del values[value]
             self.users[kind, value] -= 1
-            if not self.users[kind, value]:
+            if self.users[kind, value] <= 0:
                 del self.users[kind, value]
+
+    def make_room(self):
+        """A tenth of all values has to go. Hosts that have the most of a kind forget some of these, until
+        all of them have the same number."""
+        why = "Hosts use more than %d ports and the like (--max-hosts). Those with the most forget some." % self.total
+        warn(why, (why, self.day))
+        lists = [x for host in self.hosts.values() for x in (*host.used.items(), ("asked", host.asked))]
+        lists.sort(key=lambda x: len(x[1]))
+        room = self.total * 9 // 10
+        for i, (kind, values) in enumerate(lists):
+            most = room // (len(lists) - i)
+            if len(values) > most:
+                self.forget_oldest(kind, values, len(values) - most)
+            room -= len(values)
+
+    def forget_oldest(self, kind, values, n):
+        """So many of them. Of those that were last used on the same day, those that nobody else uses are the
+        first to go."""
+        self.forget(kind, values, sorted(values, key=lambda value: (values[value], self.users[kind, value]))[:n])
+
+    def remember(self, kind, values, value):
+        """Whether it is new. *values* has all of the kind that a host uses, and when it last did."""
+        # Put at the end, so that the ones not used for longest come first.
+        is_new = values.pop(value, None) is None
+        if is_new:
+            if self.total >= self.VALUES * self.max_hosts:
+                self.make_room()
+            if len(values) >= self.MOST:
+                # Such as the ports of a host in a peer-to-peer network, or of a telephone system
+                self.forget_oldest(kind, values, len(values) - self.MOST * 9 // 10)
+            self.total += 1
+        values[sys.intern(value)] = self.day
+        return is_new
 
     def meet(self, address, opens=True):
         """The host that did something now, if there is room for it."""
@@ -675,23 +727,15 @@ class Habits:
         never opens a connection only takes the place of others like that."""
         for name, host in list(self.hosts.items()):
             if self.day - host.last > host.last - host.since // 86400 and (opens or not host.opens):
-                for kind, values in host.used.items():
+                for kind, values in (*host.used.items(), ("asked", host.asked)):
                     self.forget(kind, values, list(values))
                 del self.hosts[name]
 
-    def add(self, host, kind, source, value, shown, server=None, uid=None):
-        """A host uses a value: see News."""
-        values = host.used.setdefault(kind, {})
-        if value in values:
-            values[value] = self.day
+    def add(self, at, host, kind, source, value, shown, server=None, uid=None):
+        """A host used a value at this time: see News."""
+        if not self.remember(kind, host.used.setdefault(kind, {}), value):
             return
-        if len(values) >= self.MOST:
-            # Such as the ports of a host in a peer-to-peer network. Those that nobody else uses are the
-            # first to go.
-            old = sorted(values, key=lambda value: (values[value], self.users[kind, value]))
-            self.forget(kind, values, old[: self.MOST // 10])
         self.users[kind, value] += 1
-        values[sys.intern(value)] = self.day
         if self.suppressed(source, "%s=%s" % (kind, value), server and server[0]):
             return
         recent = host.recent.setdefault(kind, [])
@@ -703,12 +747,13 @@ class Habits:
                 del recent[: -self.RECENT]
             until = self.now + min(self.wait * self.LONGER ** recent[-1][2], 86400)
             recent[-1][2] += 1
-            news = self.news[host.name, kind] = News(host.name, source, kind, self.now, until, *before)
+            news = self.news[host.name, kind] = News(host.name, source, kind, at, until, *before)
             heapq.heappush(self.queue, (until, host.name, kind))
         if recent and self.users[kind, value] < self.users[kind, recent[-1][1]]:
             recent[-1][1] = value
         if len(news.found) < self.MOST:
             news.found.append((value, shown, server, uid))
+            self.waiting += 1
 
     def before(self, host, kind):
         """What was new to a host before: see News."""
@@ -727,9 +772,10 @@ class Habits:
     def due(self, now=None):
         """The news that nothing more is added to."""
         now = now or self.now
-        while self.queue and self.queue[0][0] <= now:
+        while self.queue and (self.queue[0][0] <= now or self.waiting > self.WAITING * self.max_hosts):
             _, host, kind = heapq.heappop(self.queue)
             news = self.news.pop((host, kind))
+            self.waiting -= len(news.found)
             # By now, some of that can be in the suppressions.
             news.found = [
                 (value, shown, server, uid)
@@ -768,6 +814,7 @@ class Habits:
         """The clock was wrong when all this was logged."""
         self.news.clear()
         self.queue.clear()
+        self.waiting = 0
         self.now, self.day = min(self.now, now), min(self.day, int(now // 86400))
         self.since = min(self.since, now)
         for host in self.hosts.values():
@@ -1087,7 +1134,7 @@ def is_host(address):
 class Tail:
     """The lines of a log that Zeek still writes to, and of the next one when it starts that."""
 
-    LONGEST = 1 << 22  # bytes: no line is longer than that
+    LONGEST = 1 << 23  # bytes: no line is longer than that, see parts.zeek
 
     def __init__(self, path):
         self.path = path
@@ -1399,7 +1446,8 @@ class State:
         for path, peer, done, heard in self.rows("writers"):
             merger.writers[path, peer] = done, heard
         for start, length, address, part in self.rows("open"):
-            merger.open.setdefault((start, length), {})[address] = Observation(json.loads(part), math.inf)
+            host = merger.open.setdefault((start, length), {})[address] = Observation(json.loads(part), math.inf)
+            merger.waiting += host.size()
         merger.length = volumes.length = about["length"]
         volumes.day, volumes.days, volumes.until = about["day"], about["days"], about["until"]
         for address, labels, seen, day, days, n in self.rows("hosts"):
@@ -1448,9 +1496,11 @@ class State:
                 host.used[kind] = {sys.intern(value): days.setdefault(day, day) for value, day in values.items()}
                 x.habits[log].users.update((kind, value) for value in host.used[kind])
             host.recent, host.asked = json.loads(recent), json.loads(asked)
+            x.habits[log].total += len(host.asked) + sum(map(len, host.used.values()))
         for log, *what, before, span, found in self.rows("first"):
             news = x.habits[log].news[what[0], what[2]] = News(*what, json.loads(before), span)
             news.found = json.loads(found)
+            x.habits[log].waiting += len(news.found)
             heapq.heappush(x.habits[log].queue, (news.until, news.host, news.kind))
 
     def save(self, x):
@@ -1554,7 +1604,8 @@ class Output:
     """A file that gets a line of JSON for every row. If it cannot be written, because the disk is
     full for example, the rows wait."""
 
-    WAITING = 100000  # rows; if there are more, the first ones are lost
+    WAITING = 100 << 20  # bytes; if there is more, the first rows are lost
+    BATCH = 10 << 20  # bytes that are written at once
 
     def __init__(self, path, state):
         self.path = path  # None is the standard output
@@ -1567,14 +1618,25 @@ class Output:
     def write(self, rows, what=None):
         """Writes them, unless they were written before a crash. *what* tells that it is the same, even if
         it is not said in the same way."""
-        lines = [json.dumps(row) + "\n" for row in rows]
+        lines, size = [], 0
+        for row in rows:
+            lines.append(json.dumps(row) + "\n")
+            size += len(lines[-1])
+            if size >= self.BATCH:
+                self.write_lines(lines, what)
+                lines, size = [], 0
+        self.write_lines(lines, what)
+
+    def write_lines(self, lines, what):
         what = zlib.crc32((what or "".join(lines)).encode())
         if self.state.is_new(what):
             self.waiting.extend((line, what) for line in lines)
-            if not self.flush() and len(self.waiting) > self.WAITING:
-                warn("%d rows wait for %s. The first ones are lost." % (len(self.waiting), self.path), (self, "lost"))
-                while len(self.waiting) > self.WAITING:
-                    self.waiting.popleft()
+            if not self.flush():
+                size = sum(len(line) for line, _ in self.waiting)
+                if size > self.WAITING:
+                    warn("%d rows wait for %s. The first ones are lost." % (len(self.waiting), self.path), (self, "lost"))
+                while size > self.WAITING:
+                    size -= len(self.waiting.popleft()[0])
 
     def flush(self):
         """Whether nothing has to wait any more."""
@@ -1877,11 +1939,15 @@ class Run:
     """What "netbase-learn run" does, and everything that it has to know."""
 
     LONGEST = 200  # characters of the name of software
+    # So much can wait for a process that is behind: this many intervals with all hosts that there is room for,
+    # and bytes for each of these hosts.
+    INTERVALS, ROW = 10, 5000
 
     def __init__(self, args):
         self.args = args
         self.state = State(args.state)
-        self.parts, self.connections, self.merger = Parts(args.parts), Connections(args.conn), Merger()
+        self.parts, self.connections = Parts(args.parts), Connections(args.conn)
+        self.merger = Merger(self.INTERVALS * args.max_hosts * self.ROW)
         self.volumes, self.limits, self.beacons = Volumes(max_hosts=args.max_hosts), Limits(args.notices_per_day), Beacons()
         self.notices = Notices(args.notices, args.suppressions, args.notices_per_day, self.state)
         # What parts has, such as new countries, comes in bursts. New ports are more urgent.
@@ -1909,8 +1975,8 @@ class Run:
                     self.notices.unusual(interval, found)
             habits = self.habits["parts"]
             if habits.begin(interval[0]):
-                self.tell("parts")
                 for address, row in rows.items():
+                    self.tell("parts")
                     opens = row.get("out_orig_conns") or row.get("int_orig_conns")
                     # Servers have software, too.
                     host = habits.meet(address, opens) if opens or "software" in row else None
@@ -1921,7 +1987,7 @@ class Run:
                                 shown = "".join(c if c.isprintable() and c != "," else "?" for c in shown[: self.LONGEST])
                             # Without its version, because every host gets a new one now and then.
                             value = shown.rpartition("_")[0] if kind == "software" else shown
-                            habits.add(host, kind, address, value, shown)
+                            habits.add(interval[0], host, kind, address, value, shown)
 
     def connect(self, end, start, source, source_port, server, uid, service, from_inside, to_inside, established):
         """A connection from or to an internal host."""
@@ -1941,11 +2007,7 @@ class Run:
         if established and to_inside:
             host = habits.meet(address, opens=False)
             if host and protocol == "udp" and int(port) < EPHEMERAL:
-                host.asked.pop(port, None)
-                host.asked[port] = habits.day
-                if len(host.asked) > Habits.MOST:
-                    # Telephone systems use many. The one that nobody contacted for the longest time goes.
-                    del host.asked[next(iter(host.asked))]
+                habits.remember("asked", host.asked, port)
         if established and from_inside:
             value = shown = port + "/" + protocol
             if int(port) >= EPHEMERAL:
@@ -1957,7 +2019,7 @@ class Run:
                     value = "%d-65535/tcp on %s" % (EPHEMERAL, address)
             host = habits.meet(source)
             if host:
-                habits.add(host, "int_port" if to_inside else "ext_port", source, value, shown, server, uid)
+                habits.add(end, host, "int_port" if to_inside else "ext_port", source, value, shown, server, uid)
 
     def tell(self, log, now=None):
         """What hosts used for the first time."""
@@ -1984,14 +2046,14 @@ class Run:
         volumes, beacons, habits = self.volumes, self.beacons, self.habits.values()
         if max(volumes.until, beacons.now, *(x.now for x in habits)) > now + 86400:
             warn("The clock was wrong when the last logs were written.")
-            self.merger = Merger()
+            self.merger = Merger(self.merger.room)
             for x in (volumes, beacons, *habits):
                 x.set_back(now)
         for _, path, heard, row in self.parts.rows(now):
             if self.stop:
                 return
             self.merger.add(path, row, heard)
-            if is_done(row):
+            if is_done(row) or self.merger.waiting > self.merger.room:
                 self.learn(self.merger.complete())
         self.learn(self.merger.complete(now))
         for end, _, _, connection in self.connections.rows(now):

@@ -8,6 +8,9 @@
 # @TEST-EXEC: touch -d '1 hour ago' killed.log
 # @TEST-EXEC: netbase-learn run --once --parts killed.log --rows quiet.log --state quiet.db
 # @TEST-EXEC: cmp rows.log quiet.log
+# Nor if there are too many hosts to wait: ten of these are as much as there is room for.
+# @TEST-EXEC: netbase-learn run --once --parts flood.log --rows flooded.log --state flood.db --max-hosts 1 2>/dev/null
+# @TEST-EXEC: test $(wc -l <flooded.log) -eq 11
 # @TEST-EXEC: echo "The logs of three processes that have ended:" >>output
 # @TEST-EXEC: netbase-learn merge a.log b.log.gz c.log >>output 2>&1
 # @TEST-EXEC-FAIL: netbase-learn merge a.log d.log >>output 2>&1
@@ -87,11 +90,45 @@ part("b", 300, 301, counts=["total_conns=2"])
 done("b", 900)
 show("The first interval turns up last:", now)
 
+row = {**PART, "starttime": 0, "endtime": 1, "counts": ["total_conns=1"]}
+size = learn.Observation(row).size()
+row = {**row, "counts": ["total_conns=1", "out_orig_conns=1"], "stats": ["out_dur=1,8,8,8"], "values": ["ext_hosts=8.8.8.8", "ext_hosts=8.8.4.4", "ip_labels=dc"]}
+print("What a host counts as, in bytes: %d, and with more fields and values: %d" % (size, learn.Observation(row).size()))
+merger = learn.Merger(room=3 * size)
+done("b", 300)
+for start, host in (300, 1), (300, 2), (600, 1), (600, 1):
+    part("a", start, start + 1, address="10.1.0.%d" % host, counts=["total_conns=1"])
+show("There is room for 3 hosts, counted in each interval:", now)
+part("a", 600, 601, address="10.1.0.2", counts=["total_conns=1"])
+show("With one more, the first interval does not wait any longer:", now)
+part("b", 300, 301, counts=["total_conns=2"])
+show("What comes too late for it:", now)
+done("a", 900)
+done("b", 900)
+show("Which is another part then:", now)
+print("  waiting:", merger.waiting)
+for start in 900, 1200:
+    part("a", start, start + 1, counts=["total_conns=1"])
+show("There is room for these two:", now)
+part("a", 1200, 1201, values=["ext_ports=%d/tcp" % i for i in range(8)])
+show("One of them turns out to have 8 values. These take more room than another host:", now)
+part("b", 1200, 1201, values=["ext_ports=%d/tcp" % i for i in range(8)])
+print("  The same values do not take it twice:", merger.waiting == merger.open[1200, 300]["10.1.0.1"].size())
+done("a", 1500)
+done("b", 1500)
+show("After that:", now)
+print("  waiting:", merger.waiting)
+
 print("The log of a process that did not get to the end of an interval:")
 with open("killed.log", "w") as log:
     for address in "10.1.0.2", "10.1.0.1":
         row = {**PART, "peer": "a", "address": address, "starttime": 1700000100, "endtime": 1700000200}
         log.write(json.dumps({**row, "counts": ["total_conns=7"]}) + "\n")
+
+with open("flood.log", "w") as log:
+    for i in range(12):
+        row = {**PART, "peer": "a", "address": "10.1.0.%d" % i, "starttime": 1700000100, "endtime": 1700000200}
+        log.write(json.dumps({**row, "counts": ["total_conns=1"], "values": ["ext_ports=%d/tcp" % (1000 + j) for j in range(25)]}) + "\n")
 
 for name in "a", "b", "c":
     with (gzip.open(name + ".log.gz", "wt") if name == "b" else open(name + ".log", "w")) as log:

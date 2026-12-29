@@ -136,13 +136,25 @@ There is a limit for the ports of a host, and those that others do not use go fi
    0 1 2 3 4 6 7 8 9 10 11 12 13 14 15 16 17 18 19
    2 3 4 6 7 8 9 20 21 22 23 24 25 26 27 28 29 30 31
   After a scan of 50 ports, there is something to say about 20.
+There is also one for all hosts together. Those with the most of a kind forget some, and those that nobody used for longest go first:
+  Ports of each host, and ports on which others contacted it: 1 0, 1 0, 1 0, 1 0
+  With these, there is no room for more: 1 17 3, 1 9 6, 21 9, 21 12. In all: 100
+netbase-learn: Hosts use more than 100 ports and the like (--max-hosts). Those with the most forget some.
+  With one more: 1 17 3, 1 9 6, 16 9, 17 12. In all: 91
+  Left of the ports of the last host: 26 27 28 29 30 31 32 33 34 35 36 37 38 39 20 21 22
+  And of those on which others contacted it: 5000 5001 5002 5003 5004 5005 5006 5007 5008 5009 5010 5011
+What waits to be reported is limited, too. If there is more, the oldest news is complete at once:
+  after 1 s: 2 ports wait.
+  after 2 s: 5 ports wait.
+  after 3 s: 8 ports wait.
+  after 4 s: 13 ports wait. 10.1.0.1: 0/tcp 1/tcp [0 in 47.0 hours, once in 2.45 days, 1/4 of the most] 10.1.0.2: 2/tcp 0/tcp 1/tcp [0 in 47.0 hours, once in 3.26 days, 1/3 of the most]
+  after an hour: 8. 10.1.0.3: 2/tcp 0/tcp 1/tcp [0 in 47.0 hours, once in 3.26 days, 1/3 of the most] 10.1.0.4: 3/tcp 4/tcp 2/tcp 0/tcp 1/tcp [0 in 47.0 hours, once in 9.79 days, 1/1 of the most] 0 are left.
 A clock that was wrong:
-  day 2, 2 news: 0, hosts last seen on day 2, ports 2, the last new one after 2.0 days
+  day 2, 2 news: 0 0, hosts last seen on day 2, ports 2, the last new one after 2.0 days
   hosts since day -1.0 and the network since day -1.0
   all days with something new were at once: 10.1.0.1: 22/tcp [12 in 60 minutes, once in 0.00631 days, 1/1.59e+03 of the most]
-Whatever happens, the number of hosts that use something is right:
-netbase-learn: There are more than 30 hosts (--max-hosts). The others are left out.
-  30 hosts, 134 ports
+Whatever happens, the number of hosts that use something is right, and that of all these things:
+  30 hosts, 74 ports, 194 in all
 Nothing scores higher than what is said to be the highest, apart from the part that is chance:
   after this many days, one of them is as high: 1 2 3 10 36 of 0 1 2 3 10 36
 Hosts that are equally quiet do not have the same score, but the same host always has:
