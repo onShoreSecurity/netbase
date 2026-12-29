@@ -115,13 +115,15 @@ everything in Phase 4.
   program has known them. They are set by the number of Notices that are wanted, together with those
   for volumes. Each kind gets the same share of that number, and what one has no use for goes to the
   others.
-- ✅ **What counts:** connections that came about, so a scan does not. Neither does what a host refuses:
-  a single packet from the port of a server was enough for that to look like a contact. Ports come from
-  `conn.log`, for the server and the `uid`. ASNs, countries and software come from `netbase_parts.log`.
+- ✅ **What counts:** connections that came about, so a scan does not. Only the side that opened one has
+  contacted the other. Zeek goes by the ports if it does not see that, and takes a packet from port 443 for
+  the answer of a server. So anybody could make a host "contact" them, with a packet that it refuses or that
+  one of its services answers. Ports come from `conn.log`, for the server and the `uid`. ASNs, countries and
+  software come from `netbase_parts.log`.
 - ✅ **What Zeek only sees from the middle:** it can take the server for the client then, so such a TCP
   connection is no new port, and Netbase tells by the ports who is who. That is what is open when Zeek
-  starts, and what goes on after five quiet minutes. In 20 days of the smart home below, it was 347 of
-  184,828 TCP connections.
+  starts, and what goes on after five quiet minutes. In 20 days of the smart home below, it was 347 of the
+  184,828 TCP connections that came about.
 - ✅ **What is told once:** all new ports of a host within 5 minutes, and all ASNs, countries or
   software within an hour, are one Notice. With each of these on the same day, the next one takes four
   times as long. If many hosts begin to use the same thing on one day, five of them are reported.
@@ -146,24 +148,24 @@ What changed against the plan, and why:
 ### What it finds
 
 - **Devices in a smart home:** the [IoT traces of UNSW](https://iotanalytics.unsw.edu.au/iottraces.html)
-  have 20 days of a network with 37 devices and computers. After a week of learning, 1,221 values were
-  new to a host in 13 days (avg 33 per host, 37 hosts; median 3, 27 had any). With 10 Notices a day
-  wanted, there were 10.1 a day: 121 about new things and 12 about volumes. 36 of these 133 came on one
+  have 20 days of a network with 37 devices and computers. After a week of learning, 1,220 values were
+  new to a host in 13 days (avg 33 per host, 37 hosts; median 3, 28 had any). With 10 Notices a day
+  wanted, there were 10.0 a day: 120 about new things and 12 about volumes. 36 of these 132 came on one
   day, and 17 of these were about a PC that somebody began to use after eleven quiet days. We also asked
   at random moments whether the program would report a random host if it now did one of these things for
   the first time:
 
   | New to a host | 2 Notices a day wanted | 5 | 10 |
   |---|---|---|---|
-  | External port 4444/tcp, which nobody uses | 97 % | 99 % | 99 % |
-  | External port 22/tcp | 69 % | 99 % | 99 % |
-  | External UDP port from 32768 up | 19 % | 95 % | 95 % |
-  | Internal port 3389/tcp | 84 % | 97 % | 99 % |
-  | Internal port 22/tcp | 48 % | 93 % | 99 % |
-  | Country that no other host contacts | 75 % | 91 % | 96 % |
-  | ASN that no other host contacts | 49 % | 68 % | 83 % |
-  | Software that no other host has | 67 % | 88 % | 99 % |
-  | Notices a day about volumes and new things | 3.7 | 6.0 | 10.1 |
+  | External port 4444/tcp, which nobody uses | 95 % | 99 % | 99 % |
+  | External port 22/tcp | 68 % | 98 % | 98 % |
+  | External UDP port from 32768 up | 32 % | 95 % | 95 % |
+  | Internal port 3389/tcp | 85 % | 97 % | 99 % |
+  | Internal port 22/tcp | 47 % | 90 % | 99 % |
+  | Country that no other host contacts | 74 % | 91 % | 96 % |
+  | ASN that no other host contacts | 48 % | 67 % | 82 % |
+  | Software that no other host has | 66 % | 86 % | 99 % |
+  | Notices a day about volumes and new things | 3.7 | 6.0 | 10.0 |
 
 - **An attack on a company:** the [AIT Netflow Data Set](https://zenodo.org/records/13168643)
   (CC BY 4.0) has eight simulated networks with 3 to 23 hosts, and 4 to 6 days of each. Somebody gets
@@ -174,10 +176,10 @@ What changed against the plan, and why:
   one of the hosts. With two Notices a day wanted, it is the same. With one, the reverse shell is
   missing in three.
 - **A network full of peer-to-peer:** in the capture of a university network in
-  [CTU-13](https://mcfp.felk.cvut.cz/publicDatasets/CTU-13-Dataset/), 82,784 values were new to a host in
-  2.4 days, after the first day (avg 241 per host, 343 hosts; median 1, 280 had any, one of them 63,516).
-  47 Notices were about that. If one of these hosts now contacted 4444/tcp for the first time, the
-  program would report it in one of four cases. With 22/tcp and 3389/tcp, which a few others use, it
+  [CTU-13](https://mcfp.felk.cvut.cz/publicDatasets/CTU-13-Dataset/), 82,331 values were new to a host in
+  2.4 days, after the first day (avg 240 per host, 343 hosts; median 1, 280 had any, one of them 63,071).
+  53 Notices were about that. If one of these hosts now contacted 4444/tcp for the first time, the
+  program would report it in one of five cases. With 22/tcp and 3389/tcp, which a few others use, it
   would hardly ever do that. It has to know a host for longer than three days to tell that it is a
   quiet one.
 - **Hosts that have just turned up:** in a simulated network with 400 hosts and 10 Notices a day, we let
@@ -206,14 +208,17 @@ first part is about rows that can be merged.
   - *Peer groups:* a new host starts with the means of the hosts with the same labels. At first, it
     also has to exceed what these exceed at times. That fades out during 35 days.
   - *Beacons:* contacts with the same external server and port for three hours, with half of the
-    gaps within 35 % of the usual one, or never more than two minutes apart. If a beacon makes several
-    connections each time, the gaps from each of these to the second, third, fourth or fifth one after it
-    are regular, so the program looks at those, too. What was regular before is left out. If four or more
-    hosts contact a server on one day, one of them is reported for all. To leave out such servers would be
-    simpler, but then a few packets with faked senders hide a beacon.
+    gaps within 35 % of the usual one, or never more than two minutes apart. Contacts less than 30 seconds
+    apart only have to fill three of the last four hours, because a pause once an hour hid them otherwise.
+    If a beacon makes several connections each time, the gaps from each of these to the second, third, fourth
+    or fifth one after it are regular, so the program looks at those, too. What was regular before is left
+    out. If four or more hosts contact a server on one day, one of them is reported for all. To leave out
+    such servers would be simpler, but then a few packets with faked senders hide a beacon.
   - *Limits:* everything that the program remembers has one, also in bytes where others decide how long
     a value is. So nobody can fill the memory of the sensor or hide a host by making its row too long. The
     README has [what that comes to](README.md#what-it-costs).
+- ✅ **Who contacts whom:** what a host does as a client goes by the side that opened the connection. An
+  address that sent nothing has no row, whatever others send to it.
 - ✅ **35 days** are what the program remembers. What happens once a month is not unusual.
 - ✅ **flow.zeek**: a few packets with odd sequence numbers no longer count as many GB. A part of a
   connection that the sensor leaves out on purpose still counts.
@@ -266,7 +271,7 @@ right answers that no average knows: see [step 6](#6-learning-from-the-analysts-
 - **Beacons in captures of malware:** we tried nine of
   [IoT-23](https://mcfp.felk.cvut.cz/publicDatasets/IoT-23-Dataset/IndividualScenarios/) and three of
   [CTU-13](https://mcfp.felk.cvut.cz/publicDatasets/CTU-13-Dataset/). All six bots that contact the
-  same servers again and again for hours are found, 3.5 to 6 hours after their first contact. The
+  same servers again and again for hours are found, 3 to 4 hours after their first contact. The
   others keep a connection open or hardly come back, or the capture is too short.
 - **Beacons in ordinary traffic:** one of these captures is from a university network. With a day of
   learning, there were 24 Notices in the next 43 hours (avg 0.13 per host, 178 hosts; 17 of these had
@@ -364,8 +369,9 @@ from nothing.
 Restarts of Zeek or of the program need nothing that is shared. We ended each kind of process in the middle
 of an interval, without a cluster and in one. What was learned was still there, and from the next interval
 on, everything was complete. Another machine can take over as well if the program is stopped before the file
-is copied. In the traffic of the smart home, it then wrote 114 of the 116 Notices that a single one would
-have written, and 16 without the file.
+is copied. We tried that in the traffic of the smart home, after 10 to 13 of the 20 days. It then wrote all
+but one or two of the 113 to 130 Notices that a single one would have written after that moment, and 8 to 45
+without the file.
 
 **Work:** a copy of the file while the program runs, because a machine that fails does not stop anything
 before that. The program can write one each time it has saved its state, once an hour, and only give it its
