@@ -22,11 +22,34 @@ What counts:
   conn_state: SH: a contact of nobody using nothing
   conn_state: SHR: a contact of nobody using nothing
   conn_state: OTH: a contact of nobody using nothing
+  history: ShADadFf: a contact of 10.1.0.1 using ext_port=443/tcp
+  history: SADadFf: a contact of 10.1.0.1 using ext_port=443/tcp
+  history: ShADadR: a contact of 10.1.0.1 using ext_port=443/tcp
+  history: ^hADadFf: a contact of 10.1.0.1 using ext_port=443/tcp
+  history: FsHadADf: a contact of nobody using nothing
+  history: HadADf: a contact of nobody using nothing
+  history: DadAFf: a contact of nobody using nothing
+  history: ^dDfFa: a contact of nobody using nothing
+  history: : nothing of nobody using nothing
+  history: None: a contact of 10.1.0.1 using ext_port=443/tcp
+  conn_state: S0, history: S: a contact of nobody using nothing
+  conn_state: S1, history: ^hA: a contact of 10.1.0.1 using ext_port=443/tcp
+  conn_state: SH, history: F: a contact of nobody using nothing
+Somebody outside can make Zeek believe that the host contacts them. It only refuses, or does nothing:
+  conn_state: RSTO, history: ^hR: nothing of nobody using nothing
+  conn_state: OTH, history: ^aR: nothing of nobody using nothing
+  conn_state: REJ, history: Hr: nothing of nobody using nothing
+  conn_state: RSTO, history: ^hadfR: nothing of nobody using nothing
+  conn_state: SHR, history: ^hadf: nothing of nobody using nothing
 With UDP:
   conn_state: SF: a contact of 10.1.0.1 using ext_port=443/udp
   conn_state: S0: a contact of nobody using nothing
   conn_state: S1: a contact of nobody using nothing
   conn_state: SHR: a contact of nobody using nothing
+  history: Dd: a contact of 10.1.0.1 using ext_port=443/udp
+  history: D, conn_state: S0: a contact of nobody using nothing
+  history: ^d, conn_state: SHR: nothing of nobody using nothing
+  history: ^dD: a contact of 10.1.0.1 using ext_port=443/udp
   id.orig_p: 53, id.resp_p: 40000: a contact of 10.1.0.1 using ext_port=32768-65535/udp
   id.orig_p: 32767, id.resp_p: 32768: a contact of 10.1.0.1 using ext_port=32768-65535/udp
   id.orig_p: 40000, id.resp_p: 32767: a contact of 10.1.0.1 using ext_port=32767/udp

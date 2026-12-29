@@ -164,6 +164,13 @@ export {
     ## outside of Site::local_nets.
     global is_internal: function(ip: addr): bool;
 
+    ## Whether the originator of a TCP connection looks like its server.  If Zeek does not see how a
+    ## connection begins, it takes the side that it sees first for the originator, unless that has a
+    ## port in likely_server_ports.  That is so for all that are open when Zeek starts, and for those
+    ## that go on after a break of tcp_inactivity_timeout.  Here, a side with a port below 32768 is
+    ## the server of one above.
+    global is_reversed: function(c: connection): bool;
+
     redef enum Notice::Type += {
         ## The time in the packets ran ahead of the clock of the machine, by more than
         ## Netbase::max_clock_lead.
@@ -311,6 +318,18 @@ function is_active(ip: addr, ep: endpoint): bool
 function is_internal(ip: addr): bool
     {
     return Site::is_local_addr(ip) || is_monitored(ip);
+    }
+
+function is_reversed(c: connection): bool
+    {
+    # With a SYN of the originator or a SYN-ACK of the responder, it is not.  A responder that only sent
+    # a RST was scanned.
+    if ( get_port_transport_proto(c$id$orig_p) != tcp || /[Sh]/ in c$history || /[adf]/ !in c$history )
+        return F;
+
+    # Zeek 5 leaves it at that if a connection begins with a SYN-ACK.
+    return /[sH]/ in c$history ||
+           (port_to_count(c$id$orig_p) < 32768 && port_to_count(c$id$resp_p) >= 32768);
     }
 
 # Update stats for a given number value

@@ -1247,9 +1247,9 @@ class Connections(Logs):
 
     FIELDS = (
         "ts", "duration", "id.orig_h", "id.orig_p", "id.resp_h", "id.resp_p", "proto", "service",
-        "conn_state", "local_orig", "local_resp", "uid",
+        "conn_state", "history", "local_orig", "local_resp", "uid",
     )  # fmt: skip
-    # What conn_state is if both sides took part, and Zeek saw how it began. For UDP, that is only SF.
+    # What conn_state is if both sides took part. For UDP, that is only SF.
     ESTABLISHED = {"SF", "S1", "S2", "S3", "RSTO", "RSTR"}
     LOCAL = {"T": True, "True": True, "F": False, "False": False}
 
@@ -1267,7 +1267,7 @@ class Connections(Logs):
             if not tail.columns:
                 raise ValueError("no #fields before them")
             values = ["-" if i is None else values[i] for i in tail.columns]
-        start, length, source, source_port, server, port, protocol, service, state, *local, uid = values
+        start, length, source, source_port, server, port, protocol, service, state, history, *local, uid = values
         if "-" in (start, source, source_port, server, port, protocol, *local):
             raise ValueError("no addresses and ports, or not whether they are local")
         check_address(source)
@@ -1280,7 +1280,16 @@ class Connections(Logs):
         from_inside, to_inside = (self.LOCAL[x] for x in local)
         if protocol not in ("tcp", "udp") or not (from_inside or to_inside):
             return None
-        established = state == "SF" if protocol == "udp" else state in self.ESTABLISHED
+        if history != "-" and {*"SADF"}.isdisjoint(history):
+            # The host sent nothing, or only a RST. Zeek takes the sender for the server if that has the port of
+            # one, and so anybody could make a host "contact" them.
+            return None
+        if protocol == "udp":
+            established = state == "SF"
+        else:
+            # If Zeek did not see how it began, such as after a restart, it can take the server for the client.
+            # Otherwise, the history has the SYN of the client or the SYN-ACK of the server.
+            established = state in self.ESTABLISHED and (history == "-" or not {*"Sh"}.isdisjoint(history))
         start = seconds(start)
         # It is logged when it is over.
         end = start + (float(length) if length != "-" else 0)

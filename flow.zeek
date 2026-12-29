@@ -156,14 +156,14 @@ export {
     const long_conn_threshold: interval = 1 hr &redef;
 }
 
-# Function to gather flow stats for IPs in a given connection 
-function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
+# Function to gather flow stats for IPs in a given connection.  The originator and the responder are
+# what they are here, whatever the connection says about it.
+function Netbase::get_flow_obs(c: connection, orig: addr, by_orig: endpoint, resp: addr, resp_p: port, by_resp: endpoint)
     {
+    local do_orig = Netbase::is_active(orig, by_orig);
+    local do_resp = Netbase::is_active(resp, by_resp);
     if ( ! do_orig && ! do_resp )
         return;
-
-    local orig = c$id$orig_h;
-    local resp = c$id$resp_h;
 
     local pkg = observables();
 
@@ -177,11 +177,11 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
         pkg[resp] = set([$name="total_conns"]);
         }
 
-    local rp = port_to_count(c$id$resp_p); 
+    local rp = port_to_count(resp_p); 
 
     # Zeek has "ports" for ICMP and other protocols without ports, too.
-    local has_ports = get_port_transport_proto(c$id$resp_p) == tcp ||
-                      get_port_transport_proto(c$id$resp_p) == udp;
+    local has_ports = get_port_transport_proto(resp_p) == tcp ||
+                      get_port_transport_proto(resp_p) == udp;
 
     # Flows to multicast or broadcast addresses have no peer to speak of. They only count
     # as connections.
@@ -191,9 +191,9 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
     if ( do_orig && has_peer && ! is_internal(resp) )
         {
         if ( has_ports )
-            add pkg[orig][[$name="ext_ports", $val=cat(c$id$resp_p)]];
+            add pkg[orig][[$name="ext_ports", $val=cat(resp_p)]];
 
-        add pkg[orig][[$name="ext_hosts", $val=cat(c$id$resp_h)]];
+        add pkg[orig][[$name="ext_hosts", $val=cat(resp)]];
         add pkg[orig][[$name="out_orig_conns"]];
 
         # If packets have wrong times, it can end before it began.
@@ -204,17 +204,17 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
                 add pkg[orig][[$name="long_conns"]];
             }
 
-        if ( c$orig?$size )
-            add pkg[orig][[$name="out_orig_bytes_sent", $val=cat(bytes_sent(c, c$orig))]];
+        if ( by_orig?$size )
+            add pkg[orig][[$name="out_orig_bytes_sent", $val=cat(bytes_sent(c, by_orig))]];
             
-        if ( c$resp?$size )
-            add pkg[orig][[$name="out_orig_bytes_rcvd", $val=cat(bytes_sent(c, c$resp))]];
+        if ( by_resp?$size )
+            add pkg[orig][[$name="out_orig_bytes_rcvd", $val=cat(bytes_sent(c, by_resp))]];
             
-        if ( c$orig?$num_pkts )
-            add pkg[orig][[$name="out_orig_pkts_sent", $val=cat(c$orig$num_pkts)]];
+        if ( by_orig?$num_pkts )
+            add pkg[orig][[$name="out_orig_pkts_sent", $val=cat(by_orig$num_pkts)]];
             
-        if ( c$resp?$num_pkts )
-            add pkg[orig][[$name="out_orig_pkts_recvd", $val=cat(c$resp$num_pkts)]];
+        if ( by_resp?$num_pkts )
+            add pkg[orig][[$name="out_orig_pkts_recvd", $val=cat(by_resp$num_pkts)]];
             
         if ( c$conn?$conn_state )
             {
@@ -249,7 +249,7 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
         if ( do_orig )
             {
             if ( has_ports )
-                add pkg[orig][[$name="int_ports", $val=cat(c$id$resp_p)]];
+                add pkg[orig][[$name="int_ports", $val=cat(resp_p)]];
 
             add pkg[orig][[$name="int_hosts", $val=cat(resp)]];
             add pkg[orig][[$name="int_orig_conns"]];
@@ -264,24 +264,24 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
             if ( c?$service && |c$service| > 0 )
                 add pkg[orig][[$name="int_to_service"]];
 
-            if ( c$orig?$size )
+            if ( by_orig?$size )
                 {
-                add pkg[orig][[$name="int_orig_bytes_sent", $val=cat(bytes_sent(c, c$orig))]];
+                add pkg[orig][[$name="int_orig_bytes_sent", $val=cat(bytes_sent(c, by_orig))]];
                 }
 
-            if ( c$resp?$size )
+            if ( by_resp?$size )
                 {
-                add pkg[orig][[$name="int_orig_bytes_rcvd", $val=cat(bytes_sent(c, c$resp))]];
+                add pkg[orig][[$name="int_orig_bytes_rcvd", $val=cat(bytes_sent(c, by_resp))]];
                 }
 
-            if ( c$orig?$num_pkts )
+            if ( by_orig?$num_pkts )
                 {
-                add pkg[orig][[$name="int_orig_pkts_sent", $val=cat(c$orig$num_pkts)]];
+                add pkg[orig][[$name="int_orig_pkts_sent", $val=cat(by_orig$num_pkts)]];
                 }
 
-            if ( c$resp?$num_pkts )
+            if ( by_resp?$num_pkts )
                 {
-                add pkg[orig][[$name="int_orig_pkts_recvd", $val=cat(c$resp$num_pkts)]];
+                add pkg[orig][[$name="int_orig_pkts_recvd", $val=cat(by_resp$num_pkts)]];
                 }
 
             if ( c$conn?$conn_state )
@@ -632,6 +632,9 @@ event connection_state_remove(c: connection)
     {
     if ( ! c?$id )
         return;
-    
-    Netbase::get_flow_obs(c, Netbase::is_active(c$id$orig_h, c$orig), Netbase::is_active(c$id$resp_h, c$resp));
+
+    if ( Netbase::is_reversed(c) )
+        Netbase::get_flow_obs(c, c$id$resp_h, c$resp, c$id$orig_h, c$id$orig_p, c$orig);
+    else
+        Netbase::get_flow_obs(c, c$id$orig_h, c$orig, c$id$resp_h, c$id$resp_p, c$resp);
     }

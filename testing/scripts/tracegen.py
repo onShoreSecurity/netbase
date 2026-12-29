@@ -6,7 +6,7 @@ Checksums are left at 0, so Zeek has to read the traces with -C.
 import ipaddress
 import struct
 
-FIN, SYN, PSH, ACK = 0x01, 0x02, 0x08, 0x10
+FIN, SYN, RST, PSH, ACK = 0x01, 0x02, 0x04, 0x08, 0x10
 
 # Big-endian on purpose: in little-endian files, libpcap 1.10.3 takes times after 2038 for negative
 # ones, and Zeek drops such packets. The tests need some from the far future.

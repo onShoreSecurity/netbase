@@ -50,10 +50,22 @@ show(local_orig=False, local_resp=True)
 show(local_orig=False, local_resp=True, conn_state="S0")
 for state in "S0", "S1", "S2", "S3", "RSTO", "RSTR", "REJ", "RSTOS0", "RSTRH", "SH", "SHR", "OTH":
     show(conn_state=state)
+# See middle.zeek for the ones without a SYN.
+for history in "ShADadFf", "SADadFf", "ShADadR", "^hADadFf", "FsHadADf", "HadADf", "DadAFf", "^dDfFa", "", None:
+    show(history=history)
+for state, history in ("S0", "S"), ("S1", "^hA"), ("SH", "F"):
+    show(conn_state=state, history=history)
+print("Somebody outside can make Zeek believe that the host contacts them. It only refuses, or does nothing:")
+for state, history in ("RSTO", "^hR"), ("OTH", "^aR"), ("REJ", "Hr"), ("RSTO", "^hadfR"), ("SHR", "^hadf"):
+    show(conn_state=state, history=history)
 print("With UDP:")
 row.update({"proto": "udp"})
 for state in "SF", "S0", "S1", "SHR":
     show(conn_state=state)
+show(history="Dd")
+show(history="D", conn_state="S0")
+show(history="^d", conn_state="SHR")
+show(history="^dD")
 row.update({"service": "-"})
 for ports in (53, 40000), (32767, 32768), (40000, 32767), (32768, 65535), (123, 123), (40000, 51820), (51820, 51820):
     show(**dict(zip(("id.orig_p", "id.resp_p"), ports)))
