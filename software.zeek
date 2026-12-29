@@ -60,6 +60,9 @@ function get_ver_string(v: Software::Info): string
     return ver_string;
     }
 
+# Zeek takes these and their address from the headers of a message.  Anybody can have written those.
+const from_mail_headers = set(SMTP::MAIL_CLIENT, SMTP::WEBMAIL_SERVER);
+
 event Software::register(info: Software::Info)
     {
     if ( ! info?$host || ! Netbase::is_monitored(info$host) )
@@ -71,7 +74,7 @@ event Software::register(info: Software::Info)
 
     local s = "";
 
-    if ( ! info?$software_type )
+    if ( ! info?$software_type || info$software_type in from_mail_headers )
         return;
     else 
         s = cat(info$software_type);
@@ -113,7 +116,7 @@ event Software::version_change(old: Software::Info, new: Software::Info)
 
     local s = "";
 
-    if ( ! new?$software_type )
+    if ( ! new?$software_type || new$software_type in from_mail_headers )
         return;
     else 
         s = cat(new$software_type);

@@ -32,5 +32,22 @@ get(2, "10.1.0.2", EDGE)
 # A real update, in the second interval.
 get(1, "10.1.0.3", "curl/8.4.0")
 get(400, "10.1.0.3", "curl/8.5.0")
+
+
+def mail(at, client, server, *headers):
+    message = "\r\n".join([*headers, "Subject: test", "", "Hello", ".", ""])
+    t.tcp(at, (client, 40000 + at), (server, 25), b"", b"220 ready\r\n", b"HELO client\r\n", b"250 hello\r\n",
+          b"MAIL FROM:<a@example.com>\r\n", b"250 ok\r\n", b"RCPT TO:<b@example.com>\r\n", b"250 ok\r\n",
+          b"DATA\r\n", b"354 go ahead\r\n", message.encode(), b"250 ok\r\n", b"QUIT\r\n", b"221 bye\r\n")
+
+
+# Zeek believes what a message says about who wrote it, here one from outside that a relay passes on.  Nobody
+# has the address 10.1.0.5.
+mail(10, "10.1.0.4", "10.1.0.25", "Received: from pc (pc [10.1.0.5]) by example.com; Mon, 1 Jan 2001 00:00:00 +0000",
+     "X-Mailer: Mailer 6.66")
+mail(20, "10.1.0.4", "10.1.0.25", "Received: from pc (pc [10.1.0.5]) by example.com; Mon, 1 Jan 2001 00:00:00 +0000",
+     "X-Mailer: Mailer 7.0")
+mail(30, "10.1.0.4", "10.1.0.25", "Received: from pc (pc [10.1.0.5]) by example.com; Mon, 1 Jan 2001 00:00:00 +0000",
+     "User-Agent: SquirrelMail/1.4.22")
 t.write("traffic.pcap")
 @TEST-END-FILE
