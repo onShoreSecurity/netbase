@@ -47,21 +47,45 @@ export {
     const dns_refused: count = 5 &redef;
 }
 
+redef record DNS::Info += {
+    ## The client if it asked, and the server if it answered.  Zeek puts a question and an answer
+    ## together whoever sent them, and also logs an answer to what nobody asked.
+    netbase_client: addr &optional;
+    netbase_server: addr &optional;
+};
+
+event dns_message(c: connection, is_orig: bool, msg: dns_msg, len: count)
+    {
+    # Messages that are no question and no answer, such as updates, have another opcode.
+    if ( ! c?$dns || msg$opcode != 0 )
+        return;
+
+    local sender = is_orig ? c$id$orig_h : c$id$resp_h;
+    local by_client = is_orig != Netbase::is_reversed(c);
+
+    if ( msg$QR && ! by_client )
+        c$dns$netbase_server = sender;
+    else if ( ! msg$QR && by_client && Netbase::is_contact(c) )
+        c$dns$netbase_client = sender;
+    }
+
 # Handle the final, summarized DNS transaction log event.
 event DNS::log_dns(rec: DNS::Info)
     {
     if ( ! rec?$id )
         return;
 
-    local orig = rec$id$orig_h;     # querier / client
-    local resp = rec$id$resp_h;     # resolver / server
-
-    local do_orig = Netbase::is_monitored(orig);
-    # Without a response code there was no answer, so there may be no server either.
-    local do_resp = rec?$rcode && Netbase::is_monitored(resp);
+    local do_orig = rec?$netbase_client && Netbase::is_monitored(rec$netbase_client);
+    local do_resp = rec?$netbase_server && Netbase::is_monitored(rec$netbase_server);
 
     if ( ! do_orig && ! do_resp )
         return;
+
+    # If the first message is an answer, Zeek exchanges the sides.
+    local reversed = rec?$netbase_client ? rec$netbase_client != rec$id$orig_h
+                                         : rec$netbase_server == rec$id$orig_h;
+    local orig = reversed ? rec$id$resp_h : rec$id$orig_h;     # querier / client
+    local resp = reversed ? rec$id$orig_h : rec$id$resp_h;     # resolver / server
 
     local pkg = observables();
 

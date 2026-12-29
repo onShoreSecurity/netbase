@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""geoip: writes the databases for countries and ASNs, with one entry for all addresses below 128.0.0.0 and one
+for the rest."""
+
+NUMBERS = {2: bytes([5 << 5 | 2]), 4: bytes([6 << 5 | 4]), 8: bytes([8, 2])}
+
+def encode(x, size=4):
+    """In the format of the databases of MaxMind."""
+    if isinstance(x, dict):
+        return bytes([7 << 5 | len(x)]) + b"".join(map(encode, sum(x.items(), ())))
+    if isinstance(x, str):
+        return bytes([2 << 5 | len(x)] if len(x) < 29 else [2 << 5 | 29, len(x) - 29]) + x.encode()
+    return NUMBERS[size] + x.to_bytes(size, "big") if isinstance(x, int) else x
+
+def write(name, low, high):
+    """One entry is for all addresses below 128.0.0.0, and the other one for the rest."""
+    low, high = encode(low), encode(high)
+    # IPv4 addresses come after 96 bits that are 0.
+    low_at, high_at = 97 + 16, 97 + 16 + len(low)
+    tree = b"".join(at.to_bytes(3, "big") for i in range(97) for at in (i + 1 if i < 96 else low_at, high_at))
+    about = {"record_size": 24, "ip_version": 6, "binary_format_major_version": 2, "binary_format_minor_version": 0}
+    about = {name: encode(value, 2) for name, value in about.items()}
+    about.update(node_count=97, build_epoch=encode(1, 8), database_type=name, languages=bytes([0, 4]), description={})
+    with open(name + ".mmdb", "wb") as f:
+        f.write(tree + bytes(16) + low + high + b"\xab\xcd\xefMaxMind.com" + encode(about))
+
+write("GeoLite2-Country", {"country": {"iso_code": "US"}}, {"country": {"iso_code": "IS"}})
+write("GeoLite2-ASN", {"autonomous_system_number": 15169}, {"autonomous_system_number": 64500})

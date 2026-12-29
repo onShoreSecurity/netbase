@@ -1,4 +1,4 @@
-# @TEST-DOC: Refused queries are the ones with response code REFUSED, and replies without an answer count as neither authoritative nor recursive.
+# @TEST-DOC: Refused queries are the ones with response code REFUSED, and replies without an answer count as neither authoritative nor recursive.  An answer that nobody asked for is no question, and one of another kind no answer.
 # @TEST-EXEC: python3 traffic.py
 # @TEST-EXEC: zeek -C -r traffic.pcap %INPUT
 # @TEST-EXEC: rows netbase.log address dns_as_client dns_int_rr_cnt dns_ext_rr_cnt dns_as_server dns_auth_answers dns_recur_answers dns_nxdomain_rcvd dns_rej_rcvd dns_rej_sent >rows
@@ -45,5 +45,10 @@ query("10.1.0.3", NXDOMAIN)
 query("10.1.0.4", None, server="10.1.0.54")  # no such server
 query("10.1.0.4", NOERROR, ANSWER, server="8.8.8.8")
 query("fe80::4", None, server="ff02::fb")  # asks its neighbors, not an external server
+# This one tells its neighbors something.
+t.udp(20, ("fe80::5", 5353), ("ff02::fb", 5353), struct.pack("!HHHHHH", 0, REPLY | AUTHORITATIVE, 0, 1, 0, 0) + QUESTION + ANSWER[2:])
+# A server does not answer the question, but says that a zone has changed. That is a message with another opcode.
+query("8.8.4.4", None, server="10.1.0.55")
+t.udp(queries + 0.01, ("10.1.0.55", 53), ("8.8.4.4", 40000 + queries), struct.pack("!HHHHHH", 99, REPLY | 4 << 11, 1, 0, 0, 0) + QUESTION)
 t.write("traffic.pcap")
 @TEST-END-FILE

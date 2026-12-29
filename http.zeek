@@ -32,7 +32,7 @@ event http_request(c: connection, method: string, original_URI: string, unescape
             if ( Netbase::is_monitored(orig) )
                 pkg[orig] = set([$name="http_post_sent"]);        
 
-            if ( Netbase::is_monitored(resp) )
+            if ( Netbase::is_active(resp, c) )
                 pkg[resp] = set([$name="http_post_recvd"]);
 
             break;
@@ -41,7 +41,7 @@ event http_request(c: connection, method: string, original_URI: string, unescape
             if ( Netbase::is_monitored(orig) )
                 pkg[orig] = set([$name="http_get_sent"]);        
                 
-            if ( Netbase::is_monitored(resp) )
+            if ( Netbase::is_active(resp, c) )
                 pkg[resp] = set([$name="http_get_recvd"]);
             
             break;
@@ -70,7 +70,7 @@ event http_reply(c: connection, version: string, code: count, reason: string)
     # check for client-generated errors
     if ( /^4/ in cat(code))
         {
-        if ( Netbase::is_monitored(orig) )
+        if ( Netbase::is_contact(c) && Netbase::is_monitored(orig) )
                 pkg[orig] = set([$name="http_400_recvd"]);        
 
         if ( Netbase::is_monitored(resp) )
@@ -79,7 +79,7 @@ event http_reply(c: connection, version: string, code: count, reason: string)
     # check for server-side errors
     else if ( /^5/ in cat(code))
         {
-        if ( Netbase::is_monitored(orig) )
+        if ( Netbase::is_contact(c) && Netbase::is_monitored(orig) )
                 pkg[orig] = set([$name="http_500_recvd"]);   
 
         if ( Netbase::is_monitored(resp) )

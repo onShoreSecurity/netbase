@@ -15,9 +15,9 @@ t = Trace()
 t.tcp(1, ("10.1.0.1", 40001), ("10.1.0.9", 7000), b"finished")
 t.tcp(2, ("10.1.0.1", 40002), ("10.1.0.9", 7000), b"still open", close=False)
 
-# Zeek only looks at the client software as it logs the mail, here because it gives up on it.
-t.tcp(3, ("10.1.0.2", 40003), ("10.1.0.25", 25), b"", b"220 ready\r\n", b"HELO client\r\n", b"250 hello\r\n",
-      b"MAIL FROM:<a@example.com>\r\n", b"250 ok\r\n", b"RCPT TO:<b@example.com>\r\n", b"250 ok\r\n",
-      b"DATA\r\n", b"354 go ahead\r\n", b"X-Mailer: Mailer 1.0\r\nSubject: test\r\n\r\nHel", close=False)
+# A browser tells the servers of Omniture what its plugins are.  Zeek only looks at that as it logs the
+# request, here because it gives up on the answer.
+t.tcp(3, ("10.1.0.2", 40003), ("10.1.0.80", 80), b"GET /b/ss?AQB=1&p=Player%201.0;&AQE=1 HTTP/1.1\r\nHost: www\r\n\r\n",
+      b"HTTP/1.1 200 OK\r\nServer: Omniture DC/2.0.0\r\nContent-Length: 9\r\n\r\nHel", close=False)
 t.write("traffic.pcap")
 @TEST-END-FILE

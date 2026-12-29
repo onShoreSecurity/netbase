@@ -5,4 +5,6 @@ address dns_as_client dns_int_rr_cnt dns_ext_rr_cnt dns_as_server dns_auth_answe
 10.1.0.3	2	1	0	0	0	0	1	0	0
 10.1.0.4	2	1	1	0	0	0	0	0	0
 10.1.0.53	0	0	0	7	1	1	0	0	2
+10.1.0.55	0	0	0	0	0	0	0	0	0
 fe80::4	1	1	0	0	0	0	0	0	0
+fe80::5	0	0	0	0	0	0	0	0	0

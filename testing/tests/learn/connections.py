@@ -53,8 +53,16 @@ for state in "S0", "S1", "S2", "S3", "RSTO", "RSTR", "REJ", "RSTOS0", "RSTRH", "
 # See middle.zeek for the ones without a SYN.
 for history in "ShADadFf", "SADadFf", "ShADadR", "^hADadFf", "FsHadADf", "HadADf", "DadAFf", "^dDfFa", "", None:
     show(history=history)
+# Zeek got the SYN-ACK before the SYN, and has exchanged the sides after that.
+show(history="Hs^ADadFf")
 for state, history in ("S0", "S"), ("S1", "^hA"), ("SH", "F"):
     show(conn_state=state, history=history)
+print("If nobody saw how it began, only the port of the client says that it is one:")
+for history in "ShADadFf", "DadAFf", "^dDaAfF":
+    for port in 32767, 32768:
+        show(**{"history": history, "id.orig_p": port})
+# It can be either side then. The first packet was from this one.
+show(**{"history": "DadAFf", "id.resp_p": 40000})
 print("Somebody outside can make Zeek believe that the host contacts them. It only refuses, or does nothing:")
 for state, history in ("RSTO", "^hR"), ("OTH", "^aR"), ("REJ", "Hr"), ("RSTO", "^hadfR"), ("SHR", "^hadf"):
     show(conn_state=state, history=history)
@@ -66,6 +74,9 @@ show(history="Dd")
 show(history="D", conn_state="S0")
 show(history="^d", conn_state="SHR")
 show(history="^dD")
+for history in "Dd", "^dD":
+    for port in 32767, 32768:
+        show(**{"history": history, "id.orig_p": port})
 row.update({"service": "-"})
 for ports in (53, 40000), (32767, 32768), (40000, 32767), (32768, 65535), (123, 123), (40000, 51820), (51820, 51820):
     show(**dict(zip(("id.orig_p", "id.resp_p"), ports)))
@@ -89,6 +100,9 @@ reply("On another port", {"id.resp_p": 5001})
 reply("Another host", {"id.resp_h": "10.1.0.2"})
 reply("With TCP", {"proto": "tcp"})
 reply("And the answer is with TCP", {}, proto="tcp")
+reply("Somebody answered, although nobody asked", {"history": "^dD", "id.orig_p": 53})
+from_here = {"history": "D^D", "id.orig_h": "10.1.0.1", "id.resp_h": "8.8.1.1", "local_orig": True, "local_resp": False}
+reply("The first message was an answer from that port, too", {**from_here, "id.orig_p": 5000})
 reply("The answer goes to a low port", {}, **{"id.resp_p": 32767})
 reply("The answer goes to the lowest high port", {}, **{"id.resp_p": 32768})
 reply("It goes to 51820", {}, **{"id.resp_p": 51820})
@@ -102,6 +116,27 @@ learn.Habits.MOST = 3
 four = [{"id.resp_p": port} for port in (5000, 5001, 5002, 5000, 5003, 40000, 40001)]
 for port in 5000, 5001, 5002:
     reply("Asked on 4 ports with room for 3. From %d" % port, *four, **{"id.orig_p": port})
+print("If the first message is an answer, the DNS analyzer exchanges the two sides. Before that, they were right:")
+row.update({"id.orig_p": 53, "id.resp_p": 50000})
+print("  Somebody outside had begun:")
+for history in "D^", "D^D", "D^dD", "d^D", "^d^D", "^dD":
+    show(history=history)
+row.update({"local_orig": False, "local_resp": True})
+print("  The host had:")
+for history in "D^", "D^D", "D^dD", "d^D", "^d^D", "^dD":
+    show(history=history)
+for history in "ShAD^aDd", "Hs^AD^aDd", "DA^dD":
+    show(proto="tcp", history=history)
+print("  Zeek counts the first packet for the wrong side. Without another one, nobody answers:")
+for history, state in ("D^", "S0"), ("D^d", "SF"):
+    for packets in 1, 2, None:
+        show(history=history, conn_state=state, orig_pkts=packets)
+show(proto="tcp", history="ShAD^aDd", orig_pkts=1)
+print("  Not if they use the same port, because this is how computers answer what one of them asked everybody:")
+for inside in False, True:
+    for port in 5353, 5354:
+        show(**{"history": "D^D", "id.orig_p": 5353, "id.resp_p": port, "local_orig": inside})
+row.update({"id.orig_p": 50000, "id.resp_p": 443, "local_orig": True, "local_resp": False})
 print("High ports with TCP:")
 row.update({"proto": "tcp"})
 for inside in False, True:
@@ -140,6 +175,7 @@ for change in (
     {"duration": float("nan")},
     {"duration": -100.1},
     {"duration": "5.5.5"},
+    {"proto": "udp", "history": "D^", "orig_pkts": "x"},
     {"ts": float("nan")},
     {"ts": "2023-14-11T22:13:20Z"},
 ):

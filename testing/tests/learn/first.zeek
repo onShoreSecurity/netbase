@@ -21,6 +21,7 @@ from tracegen import SYN, Trace
 
 BEGIN = 1700000000
 HOUR = 3600
+ANSWER = b"\0\7\x81\x83\0\1\0\0\0\0\0\0\7example\3com\0\0\1\0\1"
 WEB = "8.8.1.1", 443
 t = Trace()
 port = 40000
@@ -44,7 +45,7 @@ def get(at, host, agent):
     connect(at, host, ("10.1.0.80", 80), f"GET / HTTP/1.1\r\nHost: www\r\nUser-Agent: {agent}\r\n\r\n".encode(), b"HTTP/1.1 204 No Content\r\n\r\n")
 
 for hour in range(48):
-    for host in range(1, 11):
+    for host in range(1, 12):
         connect(hour * HOUR + host, host, WEB)
         get(hour * HOUR + 20 + host, host, "curl/8.%d.0" % (hour // 24))
     udp(hour * HOUR + 40, ("10.1.0.53", 53), ("10.1.0.1", 34000 + hour))
@@ -80,9 +81,13 @@ get(35 * HOUR, 10, "x%0aunusual=out_orig_bytes_sent/1.0")
 get(35 * HOUR, 8, "y,unusual=out_orig_bytes_sent/1.0")
 # The first connection of a server
 connect(36 * HOUR, 80, ("8.8.4.4", 4443))
+# These look like the answers of a DNS server, and Zeek takes their sender for one. Nobody has the address 10.1.0.200.
+for i in range(4):
+    t.udp(37 * HOUR + BEGIN + i, *[("10.1.0.11", 50003), ("8.8.5.5", 53)][:: -1 if i % 2 else 1], ANSWER)
+    t.udp(37 * HOUR + BEGIN + i, ("8.8.5.5", 50003), ("10.1.0.200", 53), ANSWER)
 # Nobody does anything between these. They are the last ones in the logs.
-for minutes, port, agent in (30, 8443, "late/1.0"), (40, 8444, "late/1.0"), (180, 8445, "later/1.0"):
-    connect(47 * HOUR + minutes * 60, 8, ("8.8.2.2", port))
+for minutes, service, agent in (30, 8443, "late/1.0"), (40, 8444, "late/1.0"), (180, 8445, "later/1.0"):
+    connect(47 * HOUR + minutes * 60, 8, ("8.8.2.2", service))
     get(47 * HOUR + minutes * 60, 9, agent)
 for i in range(2):
     t.share(i, 2, ports=True).write(f"{i}.pcap")

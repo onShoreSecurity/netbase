@@ -25,16 +25,25 @@ What counts:
   history: ShADadFf: a contact of 10.1.0.1 using ext_port=443/tcp
   history: SADadFf: a contact of 10.1.0.1 using ext_port=443/tcp
   history: ShADadR: a contact of 10.1.0.1 using ext_port=443/tcp
-  history: ^hADadFf: a contact of 10.1.0.1 using ext_port=443/tcp
-  history: FsHadADf: a contact of nobody using nothing
-  history: HadADf: a contact of nobody using nothing
+  history: ^hADadFf: a contact of nobody using nothing
+  history: FsHadADf: nothing of nobody using nothing
+  history: HadADf: nothing of nobody using nothing
   history: DadAFf: a contact of nobody using nothing
   history: ^dDfFa: a contact of nobody using nothing
   history: : nothing of nobody using nothing
   history: None: a contact of 10.1.0.1 using ext_port=443/tcp
+  history: Hs^ADadFf: a contact of 10.1.0.1 using ext_port=443/tcp
   conn_state: S0, history: S: a contact of nobody using nothing
-  conn_state: S1, history: ^hA: a contact of 10.1.0.1 using ext_port=443/tcp
+  conn_state: S1, history: ^hA: a contact of nobody using nothing
   conn_state: SH, history: F: a contact of nobody using nothing
+If nobody saw how it began, only the port of the client says that it is one:
+  history: ShADadFf, id.orig_p: 32767: a contact of 10.1.0.1 using ext_port=443/tcp
+  history: ShADadFf, id.orig_p: 32768: a contact of 10.1.0.1 using ext_port=443/tcp
+  history: DadAFf, id.orig_p: 32767: nothing of nobody using nothing
+  history: DadAFf, id.orig_p: 32768: a contact of nobody using nothing
+  history: ^dDaAfF, id.orig_p: 32767: nothing of nobody using nothing
+  history: ^dDaAfF, id.orig_p: 32768: a contact of nobody using nothing
+  history: DadAFf, id.resp_p: 40000: a contact of nobody using nothing
 Somebody outside can make Zeek believe that the host contacts them. It only refuses, or does nothing:
   conn_state: RSTO, history: ^hR: nothing of nobody using nothing
   conn_state: OTH, history: ^aR: nothing of nobody using nothing
@@ -49,7 +58,11 @@ With UDP:
   history: Dd: a contact of 10.1.0.1 using ext_port=443/udp
   history: D, conn_state: S0: a contact of nobody using nothing
   history: ^d, conn_state: SHR: nothing of nobody using nothing
-  history: ^dD: a contact of 10.1.0.1 using ext_port=443/udp
+  history: ^dD: a contact of nobody using nothing
+  history: Dd, id.orig_p: 32767: a contact of 10.1.0.1 using ext_port=443/udp
+  history: Dd, id.orig_p: 32768: a contact of 10.1.0.1 using ext_port=443/udp
+  history: ^dD, id.orig_p: 32767: nothing of nobody using nothing
+  history: ^dD, id.orig_p: 32768: a contact of nobody using nothing
   id.orig_p: 53, id.resp_p: 40000: a contact of 10.1.0.1 using ext_port=32768-65535/udp
   id.orig_p: 32767, id.resp_p: 32768: a contact of 10.1.0.1 using ext_port=32768-65535/udp
   id.orig_p: 40000, id.resp_p: 32767: a contact of 10.1.0.1 using ext_port=32767/udp
@@ -67,6 +80,8 @@ From port 5000 to 40000. That can be the late answer of a server:
   Another host: ext_port=32768-65535/udp
   With TCP: ext_port=32768-65535/udp
   And the answer is with TCP: ext_port=40000/tcp
+  Somebody answered, although nobody asked: ext_port=32768-65535/udp
+  The first message was an answer from that port, too: nothing new
   The answer goes to a low port: ext_port=32767/udp
   The answer goes to the lowest high port: nothing new
   It goes to 51820: nothing new
@@ -78,6 +93,37 @@ From port 5000 to 40000. That can be the late answer of a server:
   Asked on 4 ports with room for 3. From 5000: nothing new
   Asked on 4 ports with room for 3. From 5001: ext_port=32768-65535/udp
   Asked on 4 ports with room for 3. From 5002: nothing new
+If the first message is an answer, the DNS analyzer exchanges the two sides. Before that, they were right:
+  Somebody outside had begun:
+  history: D^: nothing of 10.1.0.1 using nothing
+  history: D^D: nothing of 10.1.0.1 using nothing
+  history: D^dD: nothing of 10.1.0.1 using nothing
+  history: d^D: nothing of 10.1.0.1 using nothing
+  history: ^d^D: nothing of nobody using nothing
+  history: ^dD: nothing of nobody using nothing
+  The host had:
+  history: D^: a contact of 8.8.1.1 using ext_port=53/udp
+  history: D^D: a contact of 8.8.1.1 using ext_port=53/udp
+  history: D^dD: a contact of 8.8.1.1 using ext_port=53/udp
+  history: d^D: a contact of 8.8.1.1 using ext_port=53/udp
+  history: ^d^D: nothing of nobody using nothing
+  history: ^dD: nothing of nobody using nothing
+  proto: tcp, history: ShAD^aDd: a contact of 8.8.1.1 using ext_port=53/tcp
+  proto: tcp, history: Hs^AD^aDd: a contact of 8.8.1.1 using ext_port=53/tcp
+  proto: tcp, history: DA^dD: a contact of nobody using nothing
+  Zeek counts the first packet for the wrong side. Without another one, nobody answers:
+  history: D^, conn_state: S0, orig_pkts: 1: a contact of nobody using nothing
+  history: D^, conn_state: S0, orig_pkts: 2: a contact of 8.8.1.1 using ext_port=53/udp
+  history: D^, conn_state: S0, orig_pkts: None: a contact of nobody using nothing
+  history: D^d, conn_state: SF, orig_pkts: 1: a contact of nobody using nothing
+  history: D^d, conn_state: SF, orig_pkts: 2: a contact of 8.8.1.1 using ext_port=53/udp
+  history: D^d, conn_state: SF, orig_pkts: None: a contact of 8.8.1.1 using ext_port=53/udp
+  proto: tcp, history: ShAD^aDd, orig_pkts: 1: a contact of 8.8.1.1 using ext_port=53/tcp
+  Not if they use the same port, because this is how computers answer what one of them asked everybody:
+  history: D^D, id.orig_p: 5353, id.resp_p: 5353, local_orig: False: a contact of 8.8.1.1 using ext_port=5353/udp
+  history: D^D, id.orig_p: 5353, id.resp_p: 5354, local_orig: False: a contact of 8.8.1.1 using ext_port=5353/udp
+  history: D^D, id.orig_p: 5353, id.resp_p: 5353, local_orig: True: nothing of nobody using nothing
+  history: D^D, id.orig_p: 5353, id.resp_p: 5354, local_orig: True: nothing of 10.1.0.1 8.8.1.1 using int_port=5353/udp
 High ports with TCP:
   id.resp_p: 32767, local_resp: False: a contact of 10.1.0.1 using ext_port=32767/tcp
   id.resp_p: 32768, local_resp: False: a contact of 10.1.0.1 using ext_port=32768/tcp
@@ -116,6 +162,7 @@ netbase-learn: damaged.log has lines that cannot be read: KeyError('X')
   {'duration': nan}: [] [] [] [] [] []
   {'duration': -100.1}: [] [] [] [] [] []
   {'duration': '5.5.5'}: [] [] [] [] [] []
+  {'proto': 'udp', 'history': 'D^', 'orig_pkts': 'x'}: [] [] [] [] [] []
   {'ts': nan}: [] [] [] [] [] []
   {'ts': '2023-14-11T22:13:20Z'}: [] [] [] [] [] []
 netbase-learn: damaged.json has lines that cannot be read: UnicodeEncodeError('utf-8', '{"ts": 100, "duration": 5.5, "id.orig_h": "10.1.0.1", "id.orig_p": 50000, "id.resp_h": "8.8.1.1", "id.resp_p": 443, "uid": "\ud800", "proto": "tcp", "service": "-", "conn_

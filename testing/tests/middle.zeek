@@ -1,11 +1,10 @@
 # @TEST-DOC: If Zeek does not see how a connection begins, as after a restart, a server is not taken for the client of its clients.  What a host refuses is no contact.
 # @TEST-EXEC: python3 traffic.py
-# @TEST-EXEC: python3 geoip.py
+# @TEST-EXEC: geoip
 # @TEST-EXEC: zeek -C -r traffic.pcap %INPUT
 # Zeek 5 has the two sides of 10.1.0.12 the other way round.
 # @TEST-EXEC: rows conn.log id.orig_h id.orig_p id.resp_h id.resp_p conn_state history | grep -v 10.1.0.12 >output
-# @TEST-EXEC: rows netbase.log address total_conns out_orig_conns out_orig_bytes_sent out_orig_bytes_rcvd ext_port_cnt ext_country_cnt ext_asn_cnt inbound_server_conns ext_client_cnt >>output
-# @TEST-EXEC: rows netbase.log address int_orig_conns int_orig_bytes_sent int_orig_bytes_rcvd int_port_cnt int_resp_conns int_client_cnt >>output
+# @TEST-EXEC: python3 fields.py >>output
 # @TEST-EXEC: python3 values.py >>output
 # @TEST-EXEC: btest-diff output
 
@@ -16,6 +15,8 @@ redef Site::local_nets += { 10.0.0.0/8, [fd00::]/8 };
 redef mmdb_dir = ".";
 
 @TEST-START-FILE traffic.py
+import struct
+
 from tracegen import ACK, FIN, PSH, RST, SYN, Trace
 
 t = Trace()
@@ -27,12 +28,21 @@ for i, (server, client) in enumerate([
     (("10.1.0.6", 32768), ("203.1.1.1", 50000)),  # there is no telling
     (("10.1.0.11", 20000), ("203.1.1.1", 7001)),  # nor here
     (("10.1.0.7", 443), ("203.1.1.1", 50000)),  # Zeek knows that this one is a server
+    (("8.8.8.8", 80), ("10.1.0.30", 50000)),  # or that it uses HTTP
+    (("10.1.0.31", 80), ("10.1.0.32", 50000)),
+    # If the client begins, and has the port of one, that is a contact.
+    (("10.1.0.33", 50000), ("8.8.8.8", 443)),
+    (("10.1.0.34", 32768), ("8.8.8.8", 32767)),
+    (("10.1.0.35", 32767), ("8.8.8.8", 443)),
+    (("10.1.0.36", 50000), ("10.1.0.31", 80)),
 ]):
-    # The server sends something, the client answers, and both close the connection.
-    steps = [(0, ACK | PSH, b"x" * 500), (1, ACK | PSH, b"y" * 100), (0, ACK | FIN, b""), (1, ACK | FIN, b""), (0, ACK, b"")]
+    # The first side sends something, the other one answers, and both close the connection.
+    reply, request = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n", b"GET / HTTP/1.1\r\nHost: www\r\n\r\n"
+    first, second = (reply, request) if server[1] == 80 else (request, reply) if client[1] == 80 else (b"x" * 500, b"y" * 100)
+    steps = [(0, ACK | PSH, first), (1, ACK | PSH, second), (0, ACK | FIN, b""), (1, ACK | FIN, b""), (0, ACK, b"")]
     sides, seq = (server, client), [1000, 5000]
     for k, (side, flags, payload) in enumerate(steps):
-        t.segment(1000 + i + k / 100, sides[side], sides[1 - side], flags, seq[side], seq[1 - side], payload)
+        t.segment(1000 + i / 2 + k / 100, sides[side], sides[1 - side], flags, seq[side], seq[1 - side], payload)
         seq[side] += len(payload) + bool(flags & FIN)
 
 # With a part of the beginning, there is no doubt, whatever the ports are.
@@ -51,6 +61,20 @@ for host, port, flags in ("10.1.0.9", 8443, ACK), ("10.1.0.14", 443, ACK), ("10.
     t.segment(1020, ("8.8.8.8", port), (host, 50000), flags, 1, 1)
     t.segment(1020.1, (host, 50000), ("8.8.8.8", port), RST, 1)
 
+# This is all that a host does: the answer to a SYN that Zeek did not see, and the end of a connection that
+# it had forgotten.
+t.segment(1021, ("10.1.0.37", 8443), ("8.8.8.8", 50000), SYN | ACK, 1, 1)
+t.segment(1021, ("10.1.0.38", 50000), ("8.8.8.8", 443), RST, 1)
+# Something comes from the port of a server, and the host does only one of these. That is not a refusal.
+for host, flags, payload in ("10.1.0.39", ACK, b""), ("10.1.0.40", ACK | PSH, b"hi"), ("10.1.0.41", ACK | FIN, b""):
+    t.segment(1021, ("8.8.8.8", 443), (host, 50000), ACK | PSH, 1, 1, b"hello")
+    t.segment(1021.1, (host, 50000), ("8.8.8.8", 443), flags, 1, 6, payload)
+# Here, Zeek gets these two the other way round.
+for client, server in (("8.8.8.8", 50000), ("10.1.0.42", 9999)), (("10.1.0.47", 50000), ("8.8.8.8", 9999)):
+    t.segment(1021, server, client, SYN | ACK, 1, 2)
+    t.segment(1021.1, client, server, SYN, 1)
+    t.segment(1021.2, client, server, ACK | PSH, 2, 2, b"hello")
+
 # With ICMP, an error is a connection of its own. A ping is something that the host wants.
 t.udp(1022, ("8.8.8.8", 40000), ("10.1.0.17", 161), b"hello")
 for kind in 3, 4, 5, 11, 12:
@@ -64,38 +88,60 @@ t.ip(1023.2, "fd00::2", "2001:4860::1", 58, b"\x80\0\0\0\0\x01\0\x01ping")
 # Nobody answers. That says where the host wanted to go, too.
 t.segment(1025, ("10.1.0.13", 40000), ("203.1.1.1", 443), SYN, 1)
 t.udp(1026, ("10.1.0.21", 40000), ("203.1.1.1", 53), b"hello")
+# This is none of our business.
+t.udp(1026, ("203.1.1.1", 40000), ("8.8.8.8", 53), b"hello")
 
 # With UDP, there is no beginning to see.
 t.udp(1030, ("10.1.0.10", 5000), ("8.8.8.8", 50000), b"hello")
 t.udp(1030.1, ("8.8.8.8", 50000), ("10.1.0.10", 5000), b"hi")
+
+# If the first message is an answer, the DNS analyzer takes its sender for the server. This client sends one.
+name = b"\7example\3com\0" + struct.pack("!HH", 1, 1)
+question, answer = (struct.pack("!HHHHHH", 7, flags, 1, 0, 0, 0) + name for flags in (0x0100, 0x8183))
+tcp_answer = struct.pack("!H", len(answer)) + answer
+outside = "8.8.8.8", 53
+for i, message in enumerate([answer, answer, b"\0\x08" + question[2:]]):
+    t.udp(1040 + i / 10, *[("10.1.0.23", 50000), outside][:: -1 if i == 1 else 1], message)
+t.tcp(1041, ("10.1.0.24", 50000), outside, tcp_answer, tcp_answer)
+# The same without the beginning, to a server inside, and from and to the same port
+t.segment(1041, ("10.1.0.43", 50000), outside, ACK | PSH, 1, 1, tcp_answer)
+t.segment(1041.1, outside, ("10.1.0.43", 50000), ACK, 1, 1 + len(tcp_answer))
+t.udp(1041, ("10.1.0.44", 50000), ("10.1.0.27", 53), answer)
+t.udp(1041, ("10.1.0.45", 5353), ("8.8.8.8", 5353), answer)
+# This is one, and answers somebody who had asked the whole network.
+t.udp(1042, ("10.1.0.25", 5353), ("10.1.0.26", 5353), answer)
+# And here somebody outside sends one to a server, and asks something after that.
+for i, message in enumerate([answer, question, answer]):
+    ends = ("8.8.8.8", 50000), ("10.1.0.27", 53)
+    t.udp(1043 + i / 10, *ends[:: -1 if i == 2 else 1], message)
+# This server says no more than that it is there.
+t.segment(1044, ("8.8.8.8", 50000), ("10.1.0.28", 53), SYN, 1)
+t.segment(1044.1, ("10.1.0.28", 53), ("8.8.8.8", 50000), SYN | ACK, 1, 2)
+t.segment(1044.2, ("8.8.8.8", 50000), ("10.1.0.28", 53), ACK | PSH, 2, 2, tcp_answer)
+# Somebody uses the port of one, says something else, and the host answers with an answer.
+for somebody, host in (outside, "10.1.0.29"), (("10.1.0.27", 53), "10.1.0.46"):
+    t.udp(1045, somebody, (host, 9999), b"hello")
+    t.udp(1045.1, (host, 9999), somebody, answer)
 t.write("traffic.pcap")
 @TEST-END-FILE
 
-@TEST-START-FILE geoip.py
-NUMBERS = {2: bytes([5 << 5 | 2]), 4: bytes([6 << 5 | 4]), 8: bytes([8, 2])}
+@TEST-START-FILE fields.py
+import re
 
-def encode(x, size=4):
-    """In the format of the databases of MaxMind."""
-    if isinstance(x, dict):
-        return bytes([7 << 5 | len(x)]) + b"".join(map(encode, sum(x.items(), ())))
-    if isinstance(x, str):
-        return bytes([2 << 5 | len(x)] if len(x) < 29 else [2 << 5 | 29, len(x) - 29]) + x.encode()
-    return NUMBERS[size] + x.to_bytes(size, "big") if isinstance(x, int) else x
-
-def write(name, low, high):
-    """One entry is for all addresses below 128.0.0.0, and the other one for the rest."""
-    low, high = encode(low), encode(high)
-    # IPv4 addresses come after 96 bits that are 0.
-    low_at, high_at = 97 + 16, 97 + 16 + len(low)
-    tree = b"".join(at.to_bytes(3, "big") for i in range(97) for at in (i + 1 if i < 96 else low_at, high_at))
-    about = {"record_size": 24, "ip_version": 6, "binary_format_major_version": 2, "binary_format_minor_version": 0}
-    about = {name: encode(value, 2) for name, value in about.items()}
-    about.update(node_count=97, build_epoch=encode(1, 8), database_type=name, languages=bytes([0, 4]), description={})
-    with open(name + ".mmdb", "wb") as f:
-        f.write(tree + bytes(16) + low + high + b"\xab\xcd\xefMaxMind.com" + encode(about))
-
-write("GeoLite2-Country", {"country": {"iso_code": "US"}}, {"country": {"iso_code": "IS"}})
-write("GeoLite2-ASN", {"autonomous_system_number": 15169}, {"autonomous_system_number": 64500})
+print("What there is to say about the addresses:")
+rows = []
+for line in open("netbase.log"):
+    values = line.rstrip("\n").split("\t")
+    if values[0] == "#fields":
+        names = values[1:]
+    elif not line.startswith("#"):
+        address = values[names.index("address")]
+        # The versions of Zeek differ in these: who gets the packets if the DNS analyzer exchanges the sides
+        # of a TCP connection, and who is who in the one with 10.1.0.12.
+        differ = {"10.1.0.24": "_pkts_", "10.1.0.43": "_pkts_|_bytes_|^pcr_", "10.1.0.12": "^weirds_"}.get(address, "^$")
+        found = (x for x in zip(names, values) if x[1] not in ("0", "0.0", "-", "(empty)", "F"))
+        rows.append(" ".join([address] + ["%s=%s" % x for x in found if not re.search("^address$|time$|_dur_|" + differ, x[0])]))
+print(*sorted(rows), sep="\n")
 @TEST-END-FILE
 
 @TEST-START-FILE values.py

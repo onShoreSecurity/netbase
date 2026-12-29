@@ -155,21 +155,26 @@ export {
     ## Function to determine if observations should be made for the given IP address. 
     global is_monitored: function(ip: addr): bool;
 
-    ## Function to determine if an endpoint of a connection is a monitored host that took part
-    ## in it.  An address that never sent a packet might not even exist: without this check
-    ## a scan of an empty network would create an observation for each address in it.
-    global is_active: function(ip: addr, ep: endpoint): bool;
+    ## Function to determine if one of the two sides of a connection is a monitored host that has sent
+    ## something.  Anybody can send a packet to an address that nobody uses: without this check, a
+    ## scan of an empty network would create an observation for each address in it.
+    global is_active: function(ip: addr, c: connection): bool;
 
     ## Function to determine if a peer counts as internal. Monitored hosts do, even those
     ## outside of Site::local_nets.
     global is_internal: function(ip: addr): bool;
 
-    ## Whether the originator of a TCP connection looks like its server.  If Zeek does not see how a
+    ## Whether the originator of a connection looks like its server.  If Zeek does not see how a TCP
     ## connection begins, it takes the side that it sees first for the originator, unless that has a
     ## port in likely_server_ports.  That is so for all that are open when Zeek starts, and for those
     ## that go on after a break of tcp_inactivity_timeout.  Here, a side with a port below 32768 is
-    ## the server of one above.
+    ## the server of one above.  Zeek also exchanges the sides if the first DNS message is an answer.
     global is_reversed: function(c: connection): bool;
+
+    ## Whether the client of a connection contacted the server, as far as that can be seen.  Anybody can
+    ## make a host send something, with a packet that it refuses or that one of its services answers.  If
+    ## that comes from a port in likely_server_ports, Zeek takes the host for the originator.
+    global is_contact: function(c: connection): bool;
 
     redef enum Notice::Type += {
         ## The time in the packets ran ahead of the clock of the machine, by more than
@@ -310,9 +315,31 @@ function is_monitored(ip: addr): bool
     return F;
     }
 
-function is_active(ip: addr, ep: endpoint): bool
+# Zeek marks with a "^" that it has exchanged the sides of a connection.  If it gets the SYN-ACK before the
+# SYN, that puts them right.
+function get_history(c: connection): string
     {
-    return ( ! ep?$num_pkts || ep$num_pkts > 0 ) && is_monitored(ip);
+    return sub(c$history, /^Hs\^/, "Sh");
+    }
+
+function is_active(ip: addr, c: connection): bool
+    {
+    if ( ! is_monitored(ip) )
+        return F;
+
+    # Only TCP and UDP have a history.
+    local history = get_history(c);
+    if ( ip != c$id$orig_h )
+        return /[a-z\^]/ in history || (c$resp?$num_pkts && c$resp$num_pkts > 0);
+
+    # The first packet comes from the originator, unless there is a "^".  What the originator sends is in
+    # uppercase after that, and in lowercase before it.  An X is not a packet.
+    if ( /\^/ !in history || /[a-z].*\^|\^.*[A-W]/ in history )
+        return T;
+
+    # No letter is there twice.  If the DNS analyzer has exchanged them, a D before that is from the other
+    # side, and hides those of this one.  The packet at which it does that counts for the wrong side, too.
+    return get_port_transport_proto(c$id$orig_p) == udp && c$orig?$num_pkts && c$orig$num_pkts > 1;
     }
 
 function is_internal(ip: addr): bool
@@ -320,16 +347,55 @@ function is_internal(ip: addr): bool
     return Site::is_local_addr(ip) || is_monitored(ip);
     }
 
+# Whether a program gets a port like this one if it does not care which, and the other one is that of a
+# service.
+function is_client_port(p: port, other: port): bool
+    {
+    return port_to_count(p) >= 32768 && port_to_count(other) < 32768;
+    }
+
 function is_reversed(c: connection): bool
     {
+    # Zeek's DNS analyzer exchanges the sides if the first message is an answer.  Until then, it had them
+    # right, unless somebody asked the whole network.  Such answers go from and to the same port.
+    local history = get_history(c);
+    if ( /.\^/ in history )
+        return c$id$orig_p != c$id$resp_p || ! is_internal(c$id$orig_h) || ! is_internal(c$id$resp_h);
+
     # With a SYN of the originator or a SYN-ACK of the responder, it is not.  A responder that only sent
     # a RST was scanned.
-    if ( get_port_transport_proto(c$id$orig_p) != tcp || /[Sh]/ in c$history || /[adf]/ !in c$history )
+    if ( get_port_transport_proto(c$id$orig_p) != tcp || /[Sh]/ in history || /[adf]/ !in history )
         return F;
 
     # Zeek 5 leaves it at that if a connection begins with a SYN-ACK.
-    return /[sH]/ in c$history ||
-           (port_to_count(c$id$orig_p) < 32768 && port_to_count(c$id$resp_p) >= 32768);
+    return /H/ in history || is_client_port(c$id$resp_p, c$id$orig_p);
+    }
+
+# The types in IPv4 and IPv6.  Zeek has them in the place of the port.
+const icmp_errors = set(1/icmp, 2/icmp, 3/icmp, 4/icmp, 5/icmp, 11/icmp, 12/icmp);
+
+function is_contact(c: connection): bool
+    {
+    local proto = get_port_transport_proto(c$id$orig_p);
+
+    if ( proto == icmp )
+        return c$id$orig_p !in icmp_errors;
+
+    local history = get_history(c);
+    if ( proto == tcp && /S/ in history )
+        return T;
+
+    # Otherwise, the client has to have sent the first packet that Zeek saw, and not only to refuse
+    # something.  It was the responder if there is a "^".
+    local reversed = is_reversed(c);
+    if ( /^[\^R]/ in history || (/\^/ in history) != reversed )
+        return F;
+
+    # Without the SYN, it can be a scan, or a connection that was idle for so long that Zeek had forgotten
+    # it.  Only the ports say which side began that.
+    local client = reversed ? c$id$resp_p : c$id$orig_p;
+    local server = reversed ? c$id$orig_p : c$id$resp_p;
+    return proto != tcp || is_client_port(client, server);
     }
 
 # Update stats for a given number value
