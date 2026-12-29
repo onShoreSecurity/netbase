@@ -101,4 +101,10 @@ netbase-learn: Connections from 2024-10-14 are ignored, because others are more 
   with nothing but internal connections: until day 377.0
   with nothing but internal connections: until day 10.0
 It runs until it gets a signal:
-  logs read after 0 5 10 ... s, state saved after 3605 4210 7815 10800 s
+  logs read after 0 0.25 0.5 ... 10799.75 10800.0 s, state saved after 3600.25 4200.5 7800.75 10800.0 s
+If it is still reading then, it goes on for 10 s:
+  parts.log: saved after 114 s
+netbase-learn: The first Notices come after 8 days (--learn-days). These logs have 1.
+  parts.log, --once: saved after 113 s
+  conn.log: saved after 114 s
+  conn.log, --once: saved after 113 s

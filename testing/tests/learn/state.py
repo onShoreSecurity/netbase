@@ -210,4 +210,24 @@ def save():
 learn.time.sleep, learn.time.monotonic = sleep, lambda: clock
 run.read, run.save, args.once = lambda now: reads.append(clock), save, False
 run()
-print("  logs read after", *reads[:3], "... s, state saved after", *saves, "s")
+print("  logs read after", *reads[:3], "...", *reads[-2:], "s, state saved after", *saves, "s")
+
+
+def monotonic():
+    """As if each row took a second."""
+    global clock
+    clock += 1
+    if clock == 100:
+        os.kill(os.getpid(), signal.SIGTERM)
+    return clock
+
+
+learn.time.sleep, learn.time.monotonic = lambda seconds: None, monotonic
+learn.time.time = lambda: BEGIN + 24 * DAY
+print("If it is still reading then, it goes on for 10 s:")
+for args.parts, args.conn in (["parts.log"], []), ([], ["conn.log"]):
+    for args.once in False, True:
+        clock = 0
+        run = learn.Run(args)
+        run.save = lambda: print("  %s%s: saved after %d s" % ((args.parts + args.conn)[0], ", --once" * args.once, clock)) or True
+        run()

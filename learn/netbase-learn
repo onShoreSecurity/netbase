@@ -2016,7 +2016,7 @@ class Run:
         self.rows = Output(args.rows, self.state) if args.rows else None
         self.outputs = [output for output in (self.rows, self.notices.output) if output]
         self.state.load(self)
-        self.stop = False
+        self.stop = math.inf  # when it has to be done with reading
 
     def learn(self, complete):
         """The intervals that are complete."""
@@ -2117,14 +2117,14 @@ class Run:
             for x in (volumes, beacons, *habits):
                 x.set_back(now)
         for _, path, heard, row in self.parts.rows(now):
-            if self.stop:
+            if time.monotonic() > self.stop:
                 return
             self.merger.add(path, row, heard)
             if is_done(row) or self.merger.waiting > self.merger.room:
                 self.learn(self.merger.complete())
         self.learn(self.merger.complete(now))
         for end, _, _, connection in self.connections.rows(now):
-            if self.stop:
+            if time.monotonic() > self.stop:
                 return
             self.connect(end, *connection)
             if beacons.now // 3600 > beacons.looked // 3600:
@@ -2137,7 +2137,8 @@ class Run:
 
     def __call__(self):
         def stop(*_):
-            self.stop = True
+            # What Zeek wrote at its end is gone when it starts again. But there can be a lot of old logs, too.
+            self.stop = min(self.stop, time.monotonic() + 10)
 
         for number in signal.SIGTERM, signal.SIGINT:
             signal.signal(number, stop)
@@ -2158,14 +2159,16 @@ class Run:
                 if days < self.args.learn_days:
                     warn("The first Notices come after %d days (--learn-days). These logs have %d." % (self.args.learn_days, days + 1))
         save_at = time.monotonic() + 3600
-        while not self.args.once and not self.stop:
+        while not self.args.once:
+            last = self.stop < math.inf
             self.read(time.time())
+            if last:
+                break
             if time.monotonic() > save_at:
                 # If it does not work, soon again.
                 save_at = time.monotonic() + (3600 if self.save() else 600)
-            for _ in range(5):
-                if not self.stop:
-                    time.sleep(1)
+            # A new Zeek process starts the logs over, half a second after the old one has ended.
+            time.sleep(0.25)
         if not self.save():
             sys.exit(1)
 
