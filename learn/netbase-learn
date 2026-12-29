@@ -915,13 +915,11 @@ class Contacts:
             self.recent |= 1 << -later
         self.last = max(self.last, start)
 
-    def constant(self, pause):
-        """For how many seconds there has been contact without a pause as long as that. It is no more than
-        four hours."""
-        slots = format(self.recent, "b")
-        n = int(pause // self.SLOT) - 1  # so many are empty then, or one more
-        i = slots.rfind("0" * n)
-        return (len(slots) - 1 - (i + n if i >= 0 else 0)) * self.SLOT
+    def runs(self, pause):
+        """For how many seconds there was contact each time, in the last four hours, before a pause as long as that."""
+        empty = int(pause // self.SLOT) - 1  # so many slots, or one more
+        runs = (run.strip("0") for run in format(self.recent, "b").split("0" * empty))
+        return [(len(run) - 1) * self.SLOT for run in runs if run]
 
 
 class Beacons:
@@ -939,6 +937,7 @@ class Beacons:
     SPREAD = 0.35  # half of the gaps differ from the usual one by less than this part of it, see find()
     FEW = 36  # with fewer gaps than that, it has to be two of three
     PAUSE = 120  # seconds: a server is contacted all the time if there is never as much in between
+    DENSE = 30  # seconds: with less than this in between, it can also stop for a quarter of the time
     LONG = 600  # seconds after which that counts as another contact, see make_room()
     KEEP = 360  # how many contacts with a server are remembered
 
@@ -1107,14 +1106,16 @@ class Beacons:
             # Four contacts in 20 minutes are one every 5 minutes, if the gaps between these are regular, too.
             same = (x for x in regular if not each % x[0] and abs(usual - each // x[0] * x[1]) < 0.1 * usual)
             regular.append(next(same, (each, usual, gaps)))
-            lasted = max(contacts.constant(max(3 * usual, self.PAUSE)), sum(gaps[: bisect.bisect(gaps, 3 * usual)]) / each)
+            lasted = max(sum(contacts.runs(3 * usual)), sum(gaps[: bisect.bisect(gaps, 3 * usual)]) / each)
             # The simplest one, unless another is much more regular
             if lasted >= self.LASTS and near / n > 1.2 * most:
                 best, most = (*regular[-1], lasted), near / n
         if best:
             each, usual, gaps, lasted = best
             return usual, sorted(abs(gap - usual) for gap in gaps)[len(gaps) // 2] / usual, lasted, each
-        constant = contacts.constant(self.PAUSE)
+        if bin(contacts.recent).count("1") < self.LASTS / self.PAUSE:
+            return None  # That is too little for contact all the time, and most of them are like that.
+        constant = max(contacts.runs(self.PAUSE)[-1], sum(contacts.runs(self.DENSE)))
         return (0, 0, constant, 0) if constant >= self.LASTS else None
 
     def gaps(self, times):
@@ -1985,7 +1986,7 @@ class Notices:
                 duration(gap), ", %d times each" % each if each > 1 else "", lasted / 3600, max(1, 100 * spread)
             )
         else:
-            message += "all the time, for %.1f hours so far without a pause of more than 2 minutes." % (lasted / 3600)
+            message += "all the time, in %.1f of the last 4 hours." % (lasted / 3600)
         others = max(0, seen.sources(server) - 1)
         if others == 1:
             message += " 1 other host contacts it."

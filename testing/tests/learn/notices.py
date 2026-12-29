@@ -86,7 +86,7 @@ def unusual(at, *hosts, second="int_host_cnt"):
     notices.unusual((BEGIN + at, 300), judgements)
 
 
-def beacons(at, *hosts, servers=1, lasted=4):
+def beacons(at, *hosts, servers=1, lasted=3.5):
     third, second, first = [("8.8.1.1", port, "tcp") for port in ("445", "444", "443")]
     beacons = learn.Beacons()
     beacons.now, seen = BEGIN + at, beacons.seen

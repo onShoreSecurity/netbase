@@ -188,7 +188,7 @@ for start in 0, 100, 102, 105, 200, 202, 204, 98, 97, 103, 107, 150, 198, 203:
 times = [int(t - BEGIN) for t in beacons.series["10.1.0.1", WEB].times]
 print("Contacts from the second one on, those less than 3 s apart as one, even if they are logged late:", *times)
 
-print("For how many seconds there has been contact without a pause of 2 minutes. It is known for 4 hours:")
+print("For how many seconds there was contact each time, before a pause of 2 minutes. It is known for 4 hours:")
 hour, late = range(0, HOUR + 1, 100), random.sample(range(0, HOUR + 1, 100), 37)
 for what, times in (
     ("An hour", hour),
@@ -203,7 +203,7 @@ for what, times in (
     contacts = learn.Contacts(times[0])
     for t in times:
         contacts.mark(t)
-    print("  %s: %d" % (what, contacts.constant(120)))
+    print("  %s:" % what, *contacts.runs(120))
 
 found("Every 3 hours, for 2 hours and 50 minutes each time", at(every(3 * HOUR, 60, 5 * DAY), length=170 * MINUTE))
 
@@ -347,3 +347,21 @@ for i in range(300):
     if i in (99, 299):
         n, before = (sum(bin(byte).count("1") for byte in pairs) for pairs in seen.pairs)
         print("After a scan of %d servers: %d and %d pairs. Taken for known ones: %d" % (i + 1, n, before, again))
+
+print("Once an hour, nothing happens for some minutes:")
+for period, minutes in (5, 2.5), (5, 14), (5, 17), (10, 10), (14, 10), (15, 10), (29, 10), (29, 17), (60, 10), (60, 17):
+    quick = [t + random.random() for t in every(period, 0, 9 * HOUR) if t % HOUR >= minutes * 60]
+    found("  Every %d s, and a pause of %g minutes" % (period, minutes), at(quick))
+for mean in 5, 9, 15:
+    quick = [t for t in randomly(mean, 0, 9 * HOUR) if t % HOUR >= 10 * 60]
+    found("  At random times, %d s apart on average, and a pause of 10 minutes" % mean, at(quick))
+quick = [t for t in randomly(15, 0, 9 * HOUR) if not 3.2 <= t / HOUR < 3.4]
+found("At random times, 15 s apart on average, and one pause of 12 minutes after 3.2 hours", at(quick))
+quick = [0]
+while quick[-1] < 5 * HOUR:
+    quick.append(quick[-1] + random.choice([20] * 7 + [100]))
+found("Every 20 s, and nothing for 100 s after one of eight of them", at(quick))
+quick = [0]
+while quick[-1] < 5 * HOUR:
+    quick.append(quick[-1] + random.expovariate(1 / 70) % 110)
+found("At random times, but never more than 110 s apart", at(quick))

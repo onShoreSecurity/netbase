@@ -78,11 +78,11 @@ Many hosts and the same server:
 Temporary addresses: 2003:0:0:1:a1b2:c3d4:e5f6:0 to 8.8.1.1 every 300 s after 4.0 h, 2003:0:0:2:a1b2:c3d4:e5f6:1 to 8.8.1.1 every 300 s after 52.0 h
 Assigned addresses: 2003:0:0:1::0 to 8.8.1.1 every 300 s after 4.0 h, 2003:0:0:1::1 to 8.8.1.1 every 300 s after 28.0 h, 2003:0:0:1::2 to 8.8.1.1 every 300 s after 52.0 h, 2003:0:0:2::1 to 8.8.1.1 every 300 s after 52.0 h
 Contacts from the second one on, those less than 3 s apart as one, even if they are logged late: 97 100 105 150 200 203
-For how many seconds there has been contact without a pause of 2 minutes. It is known for 4 hours:
+For how many seconds there was contact each time, before a pause of 2 minutes. It is known for 4 hours:
   An hour: 3600
   An hour, in any order: 3600
   An hour in the logs of a process that is an hour behind: 7200
-  An hour, two minutes later another one: 3600
+  An hour, two minutes later another one: 3600 3600
   An hour, 109 seconds later another one: 7310
   Five hours: 14300
   An hour, after that something from four hours ago: 3600
@@ -156,3 +156,20 @@ Different keys: 3
 Of 300 hosts: 255
 After a scan of 100 servers: 101 and 0 pairs. Taken for known ones: 0
 After a scan of 300 servers: 99 and 201 pairs. Taken for known ones: 4
+Once an hour, nothing happens for some minutes:
+  Every 5 s, and a pause of 2.5 minutes: 10.1.0.1 to 8.8.1.1 all the time after 4.0 h
+  Every 5 s, and a pause of 14 minutes: 10.1.0.1 to 8.8.1.1 all the time after 4.0 h
+  Every 5 s, and a pause of 17 minutes: none
+  Every 10 s, and a pause of 10 minutes: 10.1.0.1 to 8.8.1.1 all the time after 4.0 h
+  Every 14 s, and a pause of 10 minutes: 10.1.0.1 to 8.8.1.1 all the time after 4.0 h
+  Every 15 s, and a pause of 10 minutes: 10.1.0.1 to 8.8.1.1 every 15 s after 4.0 h
+  Every 29 s, and a pause of 10 minutes: 10.1.0.1 to 8.8.1.1 every 29 s after 4.0 h
+  Every 29 s, and a pause of 17 minutes: none
+  Every 60 s, and a pause of 10 minutes: 10.1.0.1 to 8.8.1.1 every 60 s after 4.0 h
+  Every 60 s, and a pause of 17 minutes: 10.1.0.1 to 8.8.1.1 every 60 s after 5.0 h
+  At random times, 5 s apart on average, and a pause of 10 minutes: 10.1.0.1 to 8.8.1.1 all the time after 4.0 h
+  At random times, 9 s apart on average, and a pause of 10 minutes: none
+  At random times, 15 s apart on average, and a pause of 10 minutes: none
+At random times, 15 s apart on average, and one pause of 12 minutes after 3.2 hours: 10.1.0.1 to 8.8.1.1 all the time after 7.0 h
+Every 20 s, and nothing for 100 s after one of eight of them: 10.1.0.1 to 8.8.1.1 every 20 s after 4.0 h
+At random times, but never more than 110 s apart: 10.1.0.1 to 8.8.1.1 all the time after 4.0 h
