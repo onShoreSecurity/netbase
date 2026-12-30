@@ -12,7 +12,7 @@ Netbase, short for Network Baseliner, is a Zeek framework aimed at helping you d
 
 Netbase uses a device-centric approach to capturing observations, specifically, the observations it logs describe activity from the perspective of each active, _monitored_ host (more on monitored hosts below).  When an IP address is active on the network, Netbase begins recording a wide variety of observations over a finite time interval (`Netbase::obs_interval`, 5 minutes).  After the end of the interval, an entry is written to the Netbase log stream containing the metrics that describe the devices activity in that timeframe.  Intervals go by the time in the packets and are the same for all hosts: they start at multiples of their length, such as 10:00 and 10:05.  A connection counts in the interval in which Zeek is finished with it: 5 seconds after a TCP connection ends, or a minute after the last packet of a UDP one.  Hosts that did not send anything, such as the unused addresses a scan runs into, do not get an entry.
 
-A host only counts as having contacted another one if it opened the connection.  Anybody can send it a packet that looks like the answer of a server, and Zeek can take that for a connection that the host began.  What the host sends back then only counts as traffic: always in `total_conns` and, unless the host just refuses, in the bytes, packets and durations.
+A host only counts as having contacted another one if it opened the connection.  Anybody can send it a packet that looks like the answer of a server, and Zeek can take that for a connection that the host began.  What the host sends back then only counts as traffic: in `total_conns`, in the bytes and, unless the host just refuses, in the packets and durations.  The bytes that a host sends to external ones are in `out_orig_bytes_sent` or, if it was on the side of the server or just refused, in `inbound_server_bytes_sent`.
 
 Netbase runs on Zeek 5.0 and later.  [Detection](#detection-and-tuning) also needs Python 3.7 or later on the sensor.
 
@@ -38,7 +38,7 @@ There are a few fundamental types of observables, they are:
 * Summary statistics describing numerical data properties, e.g. sum, average, mininum and maximum 
 * Cardinality (unique) counts of a given value 
 
-Tons of great observables can be extracted from Zeek's Conn events alone, in fact, Netbase currently includes 61 of them (visible in the flow module).  It also includes other protocol-specific observables that can be found in their respective modules.
+Tons of great observables can be extracted from Zeek's Conn events alone, in fact, Netbase currently includes 63 of them (visible in the flow module).  It also includes other protocol-specific observables that can be found in their respective modules.
 
 # Monitored Hosts 
 
@@ -198,19 +198,18 @@ WantedBy=multi-user.target
   weeks, the next one is a surprise, above all if no other host uses it. For a host in a peer-to-peer
   network, which uses new ones all the time, it is none. What is to be expected of a host every ten days
   is never reported. Neither is an ASN, a country or software that more than a quarter of the others use.
-* **Ports** count once a connection has come about, so those of a scan do not. Zeek must have seen how it
-  began. Otherwise, as with those that are open during a [restart](#restarts), it can take the server for
-  the client. It also does that with packets from outside that look like answers, for example from port 443.
-  Whatever a host sends back to those, it brings no new port, country or ASN, even if `conn.log` has the
-  host as the originator. All ports that are new to a host within 5 minutes are one Notice. It has the
-  server and the `uid` of the most unusual one, and in `ts` the time at which the first of these connections
-  ended. If there are more on the same day, the next Notice is about 20 minutes, the one after that about
-  80, and so on. So there are at most five a day about the external ports of a host, and five about the
-  internal ones, but the last of them come hours after the traffic. UDP ports from 32768 up count as one,
-  `32768-65535/udp`, because calls and the like use another one each time. Only 51820, that of WireGuard,
-  counts by itself. The late answer of a server, which Zeek takes for a new connection to such a port, does
-  not count. TCP ports from 32768 up on an internal server also count as one, `32768-65535/tcp on
-  10.1.0.98`, because Windows gives other ones to its services whenever it starts.
+* **Ports** count once a connection has come about, so those of a scan do not. With TCP, Zeek must have
+  seen the SYN. If the connection was open during a [restart](#restarts), or goes on after five minutes
+  without a packet, it has not, and can take the server for the client. With UDP, the client is whoever
+  sent the first packet. Whatever a host sends back to a packet from outside, it brings no new port, country
+  or ASN, even if `conn.log` has the host as the originator. All ports that are new to a host within 5
+  minutes are one Notice. It has the server and the `uid` of the most unusual one, and in `ts` the time at
+  which the first of these connections ended. If there are more on the same day, the next Notice is about 20
+  minutes, the one after that about 80, and so on. So there are at most five a day about the external ports
+  of a host, and five about the internal ones, but the last of them come hours after the traffic. UDP ports
+  from 32768 up count as one, `32768-65535/udp`, because calls and the like use another one each time. Only
+  51820, that of WireGuard, counts by itself. TCP ports from 32768 up on an internal server also count as
+  one, `32768-65535/tcp on 10.1.0.98`, because Windows gives other ones to its services whenever it starts.
 * **ASNs, countries and software** are reported about an hour after the connection, all new ones of a
   host together. Those that follow on the same day take 4 hours, and then 16. The Notice has the start of
   the interval, but no server. `conn.log` tells what this host contacted then. Software counts as new if
@@ -232,8 +231,8 @@ WantedBy=multi-user.target
 * **Beacons** are reported after three hours and at least 12 contacts. Each gap can be up to 50 % shorter
   or longer than the period if that is no more than 15 minutes. With a period of one hour, 88 % of such
   beacons were found within a day, and with two hours 35 %. There can be several connections each time.
-  Contacts that are not regular are reported if there is no pause of more than two minutes for three hours,
-  or if they are less than 30 seconds apart in three of the last four hours. DNS and NTP are never reported,
+  Contacts that are not regular are reported if there is no pause of more than 110 seconds for three hours,
+  or if they are at most 20 seconds apart in three of the last four hours. DNS and NTP are never reported,
   and neither is what was already regular while the program learned. If four or more hosts contact a server
   on the same day, one Notice stands for all of them, and says so. Beacons come on top of the 10 a day. A
   host gets one Notice a day for all of its beacons, with up to 50 servers in it. After the 50th Notice of a
@@ -243,19 +242,19 @@ WantedBy=multi-user.target
 
 ## What it costs
 
-One core is enough for the program. These figures are from one with 2.3 GHz:
+One core is enough for the program. These figures are from one with 2.1 GHz:
 
-* With 5,000 active hosts in the logs of four Zeek processes, an interval of five minutes takes half a
-  second and 230 MB of memory (avg 46 kB per host). With 20,000 hosts, it is 2 to 3 s and 590 MB
-  (avg 29 kB).
-* A million connections take 10 to 12 s in Zeek's own format and 16 to 18 s as JSON. If hosts contact the same
-  servers again and again, it is 19 to 22 and 25 to 30 s, and each of these pairs of a host and a server takes
-  0.8 to 4 kB.
-* Once an hour, the program looks for beacons. For 500,000 pairs, that takes 4 s if they had 15 contacts
-  each, 17 s with 40, and a little over 3 minutes with 360, which is as many as it remembers. No other
-  lines are read meanwhile.
-* A row that `--rows` writes has 0.4 to 0.8 kB. For 1,000 hosts that are active all day, that is up to
-  230 MB a day.
+* With 5,000 active hosts in the logs of four Zeek processes, an interval of five minutes takes 0.6 s
+  and 230 MB of memory (avg 46 kB per host). With 20,000 hosts, it is 3 to 4 s and 610 MB
+  (avg 31 kB).
+* A million connections take 14 s in Zeek's own format and 21 s as JSON. If hosts contact the same
+  servers again and again, it is 25 and 32 s, and each of these pairs of a host and a server takes
+  0.7 to 4.2 kB.
+* Once an hour, the program looks for beacons. For 500,000 pairs, that takes 5 s if they had 15 contacts
+  each, 19 s with 40, and over 4 minutes with 360, which is as many as it remembers. No other lines are
+  read meanwhile.
+* A row that `--rows` writes has 0.5 kB on average, and twice as much for some hosts. For 1,000 hosts
+  that are active all day, that is 150 to 340 MB a day.
 
 Everything that the program remembers has a limit, also if somebody floods it with packets from false
 addresses. This is the most that it takes with the defaults. Then all tables are full, all addresses are
@@ -263,12 +262,12 @@ IPv6, and all names of software are as long as they can be:
 
 | | Memory | State file |
 |---|---|---|
-| 20,000 hosts (`--max-hosts`): what is usual, what they used, and what is not complete yet | 3.5 GB (avg 175 kB per host) | 2.5 GB (avg 123 kB) |
+| 20,000 hosts (`--max-hosts`): what is usual, what they used, and what is not complete yet | 3.6 GB (avg 180 kB per host) | 2.5 GB (avg 125 kB) |
 | 500,000 pairs (`--max-pairs`): their contacts, and as many beacons that are known | 2.1 GB (avg 4.2 kB per pair) | 2.1 GB (avg 4.3 kB) |
 | Everything else | 0.3 GB | 0.1 GB |
-| Together | 5.9 GB | 4.7 GB |
+| Together | 6.0 GB | 4.7 GB |
 
-With ordinary addresses and names, full tables take 4.7 GB and 2.9 GB. While the state is saved, it takes
+With ordinary addresses and names, full tables take 4.8 GB and 2.9 GB. While the state is saved, it takes
 twice the room on the disk, because of SQLite's journal. Up to 1 GB of the memory is for the rows that
 wait for a process that is behind. If there are more, the program goes on without it, and what it logs
 later is judged by itself. Zeek has no limit for the hosts in one interval. Each of them takes about 8 kB
@@ -281,18 +280,24 @@ there.
   surprise. In a simulated network with 400 hosts, a port that nobody else used was never reported in
   the first week of a host, in half of all cases after two weeks, and always after four. With a tenth
   of the new things in that network, it was always reported after two. Beacons do not depend on that.
-* **Connections that stay open,** because Zeek only logs them when they are over. A shell that stays
-  open for days turns up as a new port after that. It does not if Zeek crashes or gets a SIGKILL
-  meanwhile, because the next process does not see how it began. It is a single contact and no beacon,
-  but it counts in `long_conns`.
+* **Connections that stay open,** because Zeek only logs them when they are over, or after five minutes
+  without a packet. A shell that stays open for days turns up as a new port after that. It does not if Zeek
+  crashes or gets a SIGKILL meanwhile, because the next process does not see how it began. If something is
+  sent every minute, it is a single contact and no beacon, but it counts in `long_conns`. If there is nothing
+  for more than five minutes at a time, whatever comes next is another contact, so that can be a beacon. It
+  only counts if the host opened a connection to the same server and port, or went on with one, on that day
+  or the day before. So one that was already open when the program began to learn does not count until the
+  host opens another one.
 * **New things among many others:** if a host has something new every day that no other host uses, that
   is what is normal for it. One day with many new things only delays what comes after them.
 * **Less of a surprise than others:** the fewer Notices are wanted, the more is left out. In a simulated
   network with 400 hosts, a port that nobody else used was always reported with 10 a day, and in half of
   all cases with one a day.
 * **Tunnels over high UDP ports,** except for WireGuard's, from a host that already used one of these
-  ports, for calls for example. The same goes for those that begin at a UDP port on which others
-  contacted the host that day or the day before, because they look like late answers.
+  ports, for calls for example.
+* **Services that begin to speak by themselves:** if a host sends UDP from a port below 32768 on which others
+  contacted it that day or the day before, that looks like a late answer. It is no new port, whatever port
+  it goes to. From a port such as 53 or 443, it is no beacon either.
 * **New services:** a host that begins to accept connections on another port. It only counts for those
   who connect to it.
 * **Rare contacts:** those more than four hours apart, or more than an hour and a half if the
@@ -307,7 +312,7 @@ there.
   that it contacts again and again. In a university network, there are 45 of them for each host, so that
   is enough for 11,000 hosts. If there are more, the pairs go first that had no contact for three times as
   long as usual, and then those with the fewest contacts. Beacons go on, so most of them stay. With the
-  hosts of that network and a sixth of the room that they need, the program still found the beacons of 75
+  hosts of that network and a sixth of the room that they need, the program still found the beacons of 79
   hosts instead of 87. The first ones to be missed have an hour or more between two contacts, or are from
   computers that are on for less than three hours a day. The program warns on each day on which a pair
   has to go.
@@ -334,10 +339,16 @@ there.
 * **Servers next to known ones:** if a host has a beacon to a server, another one in the same /24
   (IPv6: /64) and on the same port is not new, and neither is another UDP port of the same server. If
   many hosts contact both, one Notice stands for both.
-* **Who contacted whom, if the ports say the opposite:** with UDP, Zeek takes the side with a port such as 53
-  or 443 (`likely_server_ports`) for the server, whoever sent the first packet. So it is no contact if a host
-  sends UDP from such a port to one that is not among them. And if a service on a port from 32768 up answers
-  packets from port 443, that can look like a beacon of its host.
+* **Who contacted whom, in some cases with UDP:** Zeek takes the side with a port such as 53 or 443
+  (`likely_server_ports`) for the server, whoever sent the first packet. The program puts that right for ports
+  and beacons, but there are no new countries and ASNs if a host contacts others from such a port. If the
+  answer of a DNS or NTP server gets to the sensor before the question, the host counts as the server.
+* **Whether a UDP service is a client:** if it sends something more than a minute after the last packet, Zeek
+  takes that for a new connection. So somebody outside who gets a service to do that can cause a Notice about
+  a beacon or a new country. Malware that contacts others from the port of its own service looks the same, so
+  it counts.
+* **A server that answers a SYN with a SYN** instead of a SYN-ACK. Zeek makes two connections of that, and
+  its port is not reported as new. A beacon, the country and the bytes still are.
 * **Who really sent a packet:** it counts for the host whose address it has. Zeek also looks into tunnels. If
   the sensor sees GRE, VXLAN, Geneve, GTP, Teredo or IP-in-IP packets from outside, their sender can have put
   any internal address in them. A DHCP request from outside can give an address software that it does not
@@ -357,6 +368,8 @@ there.
 * **The host behind an address:** if another device gets the address, it also gets its past. IPv6
   addresses with a random end, which computers change every day, are one host if they are in the same
   /64. If hosts reach the outside through a proxy, their own contacts are all with the proxy.
+* **Bytes that Zeek does not count:** those in a RST, and those of protocols other than TCP, UDP and ICMP,
+  such as IPsec without UDP. Of these, at most the packets count.
 * **Traffic with a wrong time,** such as 1970. The program does not judge rows that are more than a
   day older than others, and leaves such connections out. If the clock of the sensor was ahead for a
   while, the program goes on with what it knew before. If that was by more than five weeks, or by more
@@ -585,9 +598,9 @@ All intervals that begin later are complete.
   more than five weeks, learning starts over.
 * **Another machine** can take over with a copy of the state file. Its logs can be in other places. Stop the
   program before you copy the file, because you could otherwise get one that is half written. We tried that
-  with 20 days of a smart home, after 10, 11, 12 and 13 of them. The second machine wrote all but one or two of
-  the 113 to 130 Notices that a single one would have written after that moment. Without the file, it was 8 to
-  45. `ROADMAP.md` has what is missing for
+  with 20 days of a smart home, after 10, 11, 12 and 13 of them. The second machine wrote all but two at most
+  of the 116 to 137 Notices that a single one would have written after that moment. Without the file, it was 8
+  to 44. `ROADMAP.md` has what is missing for
   [two machines that take over from each other](ROADMAP.md#3-state-that-outlives-the-machine-).
 
 # Testing
