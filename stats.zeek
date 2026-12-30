@@ -30,9 +30,9 @@ event get_stats()
         node = "standalone";
 
     local rec = stat_info(
-		$ts = network_time(),
+		$ts = Netbase::log_time(),
 		$node_id = node,
-		$addr_cnt = |Netbase::observations|
+		$addr_cnt = Netbase::open_observations()
 	);
 
 #	rec$addrs = set();

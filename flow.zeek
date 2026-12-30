@@ -60,9 +60,14 @@ export {
         int_resp_conns: count &default=0 &log;
         ## Count of inbound (external -> internal) conns this IP responded to as a server
         inbound_server_conns: count &default=0 &log;
-        ## Sum of bytes sent as originator in internal conns
+        ## Sum of bytes sent to external hosts as responder, or as originator if this IP only refused something.
+        ## With out_orig_bytes_sent, these are all bytes that it sent to external hosts.
+        inbound_server_bytes_sent: count &default=0 &log;
+        ## Sum of bytes received from external hosts in these conns
+        inbound_server_bytes_rcvd: count &default=0 &log;
+        ## Sum of bytes sent as originator in internal conns, or as responder if the originator has no row of its own
         int_orig_bytes_sent: count &default=0 &log;        
-        ## Sum of bytes received as originator in internal conns 
+        ## Sum of bytes received in these conns
         int_orig_bytes_rcvd: count &default=0 &log;        
         ## Sum of bytes sent as originator in external conns
         out_orig_bytes_sent: count &default=0 &log;        
@@ -156,14 +161,24 @@ export {
     const long_conn_threshold: interval = 1 hr &redef;
 }
 
-# Function to gather flow stats for IPs in a given connection 
-function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
+# Adds what one side of a connection sent and received to its observables.
+function add_bytes(obs: set[observable], name: string, c: connection, by: endpoint, other: endpoint)
     {
+    if ( by?$size && by$size > 0 )
+        add obs[[$name=name + "_sent", $val=cat(bytes_sent(c, by))]];
+
+    if ( other?$size && other$size > 0 )
+        add obs[[$name=name + "_rcvd", $val=cat(bytes_sent(c, other))]];
+    }
+
+# Function to gather flow stats for IPs in a given connection.  The originator and the responder are
+# what they are here, whatever the connection says about it.
+function Netbase::get_flow_obs(c: connection, orig: addr, by_orig: endpoint, resp: addr, resp_p: port, by_resp: endpoint)
+    {
+    local do_orig = Netbase::is_active(orig, c);
+    local do_resp = Netbase::is_active(resp, c);
     if ( ! do_orig && ! do_resp )
         return;
-
-    local orig = c$id$orig_h;
-    local resp = c$id$resp_h;
 
     local pkg = observables();
 
@@ -177,35 +192,47 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
         pkg[resp] = set([$name="total_conns"]);
         }
 
-    local rp = port_to_count(c$id$resp_p); 
+    local rp = port_to_count(resp_p); 
+
+    # Zeek has "ports" for ICMP and other protocols without ports, too.
+    local has_ports = get_port_transport_proto(resp_p) == tcp ||
+                      get_port_transport_proto(resp_p) == udp;
+
+    # If the originator contacts nobody here, what is sent still counts for it, and how long that takes.
+    # But if it only sends a SYN-ACK, a RST or an ICMP error, that is an answer, as if it were the responder.
+    local contact = Netbase::is_contact(c);
+
+    # Flows to multicast or broadcast addresses have no peer to speak of. They only count
+    # as connections.
+    local has_peer = resp !in non_host_addrs && (contact || /[ADF]/ in c$history);
 
     #  Internal -> external flow?
-    if ( id_matches_direction(c$id, OUTBOUND) && do_orig )
+    if ( do_orig && has_peer && ! is_internal(resp) )
         {
-        add pkg[orig][[$name="ext_ports", $val=cat(c$id$resp_p)]];
-        add pkg[orig][[$name="ext_hosts", $val=cat(c$id$resp_h)]];
-        add pkg[orig][[$name="out_orig_conns"]];
+        if ( contact && has_ports )
+            add pkg[orig][[$name="ext_ports", $val=cat(resp_p)]];
 
-        if ( c?$duration )
+        if ( contact )
+            {
+            add pkg[orig][[$name="ext_hosts", $val=cat(resp)]];
+            add pkg[orig][[$name="out_orig_conns"]];
+            }
+
+        # If packets have wrong times, it can end before it began.
+        if ( c?$duration && c$duration >= 0 secs )
             {
             add pkg[orig][[$name="out_dur", $val=cat(interval_to_double(c$duration))]];
             if ( c$duration >= long_conn_threshold )
                 add pkg[orig][[$name="long_conns"]];
             }
 
-        if ( c$orig?$size )
-            add pkg[orig][[$name="out_orig_bytes_sent", $val=cat(c$orig$size)]];
+        if ( by_orig?$num_pkts )
+            add pkg[orig][[$name="out_orig_pkts_sent", $val=cat(by_orig$num_pkts)]];
             
-        if ( c$resp?$size )
-            add pkg[orig][[$name="out_orig_bytes_rcvd", $val=cat(c$resp$size)]];
+        if ( by_resp?$num_pkts )
+            add pkg[orig][[$name="out_orig_pkts_recvd", $val=cat(by_resp$num_pkts)]];
             
-        if ( c$orig?$num_pkts )
-            add pkg[orig][[$name="out_orig_pkts_sent", $val=cat(c$orig$num_pkts)]];
-            
-        if ( c$resp?$num_pkts )
-            add pkg[orig][[$name="out_orig_pkts_recvd", $val=cat(c$resp$num_pkts)]];
-            
-        if ( c$conn?$conn_state )
+        if ( contact && c$conn?$conn_state )
             {
             switch (c$conn$conn_state)
                 {
@@ -218,16 +245,16 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
                 }
             }
 
-        if ( c?$service && |c$service| > 0 )
+        if ( contact && c?$service && |c$service| > 0 )
             add pkg[orig][[$name="out_to_service"]];
             
-        if ( rp >= 1024)
+        if ( contact && has_ports && rp >= 1024 )
             add pkg[orig][[$name="out_to_highports"]];
-        else if ( rp < 1024 ) 
+        else if ( contact && has_ports && rp < 1024 )
             add pkg[orig][[$name="out_to_lowports"]];
         }   
     # Internal -> internal flow?
-    else if ( addr_matches_host(orig,LOCAL_HOSTS) && addr_matches_host(resp,LOCAL_HOSTS) )
+    else if ( has_peer && is_internal(orig) && is_internal(resp) )
         {
         if ( do_resp )
             {
@@ -237,41 +264,36 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
 
         if ( do_orig )
             {
-            add pkg[orig][[$name="int_ports", $val=cat(c$id$resp_p)]];
-            add pkg[orig][[$name="int_hosts", $val=cat(resp)]];
-            add pkg[orig][[$name="int_orig_conns"]];
+            if ( contact && has_ports )
+                add pkg[orig][[$name="int_ports", $val=cat(resp_p)]];
 
-            if ( c?$duration )
+            if ( contact )
+                {
+                add pkg[orig][[$name="int_hosts", $val=cat(resp)]];
+                add pkg[orig][[$name="int_orig_conns"]];
+                }
+
+            if ( c?$duration && c$duration >= 0 secs )
                 {
                 add pkg[orig][[$name="int_dur", $val=cat(interval_to_double(c$duration))]];
                 if ( c$duration >= long_conn_threshold )
                     add pkg[orig][[$name="long_conns"]];
                 }
 
-            if ( c?$service && |c$service| > 0 )
+            if ( contact && c?$service && |c$service| > 0 )
                 add pkg[orig][[$name="int_to_service"]];
 
-            if ( c$orig?$size )
+            if ( by_orig?$num_pkts )
                 {
-                add pkg[orig][[$name="int_orig_bytes_sent", $val=cat(c$orig$size)]];
+                add pkg[orig][[$name="int_orig_pkts_sent", $val=cat(by_orig$num_pkts)]];
                 }
 
-            if ( c$resp?$size )
+            if ( by_resp?$num_pkts )
                 {
-                add pkg[orig][[$name="int_orig_bytes_rcvd", $val=cat(c$resp$size)]];
+                add pkg[orig][[$name="int_orig_pkts_recvd", $val=cat(by_resp$num_pkts)]];
                 }
 
-            if ( c$orig?$num_pkts )
-                {
-                add pkg[orig][[$name="int_orig_pkts_sent", $val=cat(c$orig$num_pkts)]];
-                }
-
-            if ( c$resp?$num_pkts )
-                {
-                add pkg[orig][[$name="int_orig_pkts_recvd", $val=cat(c$resp$num_pkts)]];
-                }
-
-            if ( c$conn?$conn_state )
+            if ( contact && c$conn?$conn_state )
                 {
                 switch (c$conn$conn_state)
                     {
@@ -284,31 +306,42 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
                     }
                 }
              
-            if ( rp >= 1024)
+            if ( contact && has_ports && rp >= 1024 )
                 {
                 add pkg[orig][[$name="int_to_highports"]];
                 }
-            else if ( rp < 1024 ) 
+            else if ( contact && has_ports && rp < 1024 )
                 {
                 add pkg[orig][[$name="int_to_lowports"]];
                 }
             }
         }
     # External -> internal flow?
-    else if ( id_matches_direction(c$id, INBOUND) && do_resp )
+    else if ( do_resp && ! is_internal(orig) )
         {
         add pkg[resp][[$name="inbound_server_conns"]];
         add pkg[resp][[$name="ext_clients", $val=cat(orig)]];
         }
 
+    # Every byte that a host sends counts somewhere, whoever contacted whom.  If both are internal, that is where the
+    # originator is, unless that one sent nothing.
+    if ( do_orig && resp !in non_host_addrs )
+        add_bytes(pkg[orig], is_internal(resp) ? "int_orig_bytes" : has_peer ? "out_orig_bytes" : "inbound_server_bytes",
+                  c, by_orig, by_resp);
+    if ( do_resp && ! is_internal(orig) )
+        add_bytes(pkg[resp], "inbound_server_bytes", c, by_resp, by_orig);
+    else if ( do_resp && ! do_orig )
+        add_bytes(pkg[resp], "int_orig_bytes", c, by_resp, by_orig);
+
     # Now check the service field
+    local is_client = do_orig && contact;
     for ( s in c$service )
         {
         switch s 
             {
             case "DNS":
                 # found dns
-                if ( do_orig ) 
+                if ( is_client )
                     {
                     add pkg[orig][[$name="dns_client_conns"]];
                     if ( c$conn?$pcr )
@@ -321,7 +354,7 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
                 break;
 
             case "SSL":
-                if ( do_orig ) 
+                if ( is_client )
                     {
                     add pkg[orig][[$name="ssl_client_conns"]];
                     if ( c$conn?$pcr )
@@ -334,7 +367,7 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
                 break;
 
             case "RDP":
-                if ( do_orig ) 
+                if ( is_client )
                     {
                     add pkg[orig][[$name="rdp_client_conns"]];
                     if ( c$conn?$pcr )
@@ -347,7 +380,7 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
                 break;
 
             case "SMB":
-                if ( do_orig ) 
+                if ( is_client )
                     {
                     add pkg[orig][[$name="smb_client_conns"]];
                     if ( c$conn?$pcr )
@@ -360,7 +393,7 @@ function Netbase::get_flow_obs(c: connection, do_orig: bool, do_resp: bool)
                 break;
 
             case "HTTP":
-                if ( do_orig ) 
+                if ( is_client )
                     {
                     add pkg[orig][[$name="http_client_conns"]];
                     if ( c$conn?$pcr )
@@ -531,6 +564,12 @@ event Netbase::add_observables(ip: addr, obs: set[observable])
             case "inbound_server_conns":
                 ++observations[ip]$inbound_server_conns;
                 break;
+            case "inbound_server_bytes_sent":
+                observations[ip]$inbound_server_bytes_sent = observations[ip]$inbound_server_bytes_sent + to_count(o$val);
+                break;
+            case "inbound_server_bytes_rcvd":
+                observations[ip]$inbound_server_bytes_rcvd = observations[ip]$inbound_server_bytes_rcvd + to_count(o$val);
+                break;
             case "int_orig_bytes_sent":
                 observations[ip]$int_orig_bytes_sent = observations[ip]$int_orig_bytes_sent + to_count(o$val);
                 break;
@@ -619,13 +658,9 @@ event connection_state_remove(c: connection)
     {
     if ( ! c?$id )
         return;
-    
-    Netbase::get_flow_obs(c, Netbase::is_monitored(c$id$orig_h), Netbase::is_monitored(c$id$resp_h));
+
+    if ( Netbase::is_reversed(c) )
+        Netbase::get_flow_obs(c, c$id$resp_h, c$resp, c$id$orig_h, c$id$orig_p, c$orig);
+    else
+        Netbase::get_flow_obs(c, c$id$orig_h, c$orig, c$id$resp_h, c$id$resp_p, c$resp);
     }
-
-
-
-
-
-
-

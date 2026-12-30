@@ -31,8 +31,10 @@ event Weird::log_weird(rec: Weird::Info)
 		return;
 		}
 
-    local do_orig = Netbase::is_monitored(orig);
-    local do_resp = Netbase::is_monitored(resp);
+    # Without a connection, it was the originator who sent something, and there is no telling if the
+    # receiver exists.
+    local do_orig = rec?$conn ? Netbase::is_active(orig, rec$conn) : Netbase::is_monitored(orig);
+    local do_resp = rec?$conn && Netbase::is_active(resp, rec$conn);
 
     if ( do_orig )
         pkg[orig] = set([$name="weirds_sent"]);

@@ -18,7 +18,7 @@ export {
     };
 
     ## TLS/SSL protocol versions considered deprecated/weak.
-    const tls_old_versions: set[string] = { "SSLv2", "SSLv3", "TLSv10", "TLSv11" } &redef;
+    const tls_old_versions: set[string] = { "SSLv2", "SSLv3", "TLSv10", "TLSv11", "DTLSv10" } &redef;
 }
 
 # Initialize the cardinality set when an observation record is created.
@@ -27,10 +27,21 @@ hook Netbase::customize_obs(ip: addr, obs: table[addr] of observation)
     obs[ip]$tls_sni = set();
     }
 
+redef record SSL::Info += {
+    ## Whether there was a client that contacted the server.  Anybody can send the hello of a server.
+    netbase_contact: bool &default=F;
+};
+
+event ssl_client_hello(c: connection, version: count, record_version: count, possible_ts: time, client_random: string, session_id: string, ciphers: index_vec, comp_methods: index_vec)
+    {
+    if ( c?$ssl )
+        c$ssl$netbase_contact = Netbase::is_contact(c);
+    }
+
 # Summarize each completed TLS session from the client's perspective.
 event SSL::log_ssl(rec: SSL::Info)
     {
-    if ( ! rec?$id )
+    if ( ! rec?$id || ! rec$netbase_contact )
         return;
 
     local orig = rec$id$orig_h;     # TLS client

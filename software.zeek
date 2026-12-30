@@ -13,6 +13,13 @@
 
 module Netbase;
 
+# Since 9.0, Zeek only reports the same software once in 10 minutes. That would leave it out of
+# every other observation of a host that keeps using it. This turns the cache off for the whole
+# software framework, so that it works as before 9.0.
+@ifdef ( Software::found_cache_interval )
+redef Software::found_cache_interval = 0 secs;
+@endif
+
 export {
 
     redef record Netbase::observation += {
@@ -53,6 +60,9 @@ function get_ver_string(v: Software::Info): string
     return ver_string;
     }
 
+# Zeek takes these and their address from the headers of a message.  Anybody can have written those.
+const from_mail_headers = set(SMTP::MAIL_CLIENT, SMTP::WEBMAIL_SERVER);
+
 event Software::register(info: Software::Info)
     {
     if ( ! info?$host || ! Netbase::is_monitored(info$host) )
@@ -64,7 +74,7 @@ event Software::register(info: Software::Info)
 
     local s = "";
 
-    if ( ! info?$software_type )
+    if ( ! info?$software_type || info$software_type in from_mail_headers )
         return;
     else 
         s = cat(info$software_type);
@@ -81,14 +91,22 @@ event Software::register(info: Software::Info)
             $val=s
         ]];
 
+    # This may run on a proxy, which does not know the time of the packets.
+    local ts = info?$ts ? info$ts : network_time();
+
     if ( |pkg[info$host]| > 0 )
         {
-        Netbase::SEND(info$host, pkg[info$host]); 
+        Netbase::SEND(info$host, pkg[info$host], ts); 
         }
     }
 
 event Software::version_change(old: Software::Info, new: Software::Info)
     {
+    # Since 9.0, this event also fires for another program of the same name and version,
+    # e.g. a second browser that has the User-Agent of Chrome in its own.
+    if ( Software::cmp_versions(old$version, new$version) == 0 )
+        return;
+
     # observe app updates
     if ( ! new?$host || ! Netbase::is_monitored(new$host) )
         return;
@@ -98,7 +116,7 @@ event Software::version_change(old: Software::Info, new: Software::Info)
 
     local s = "";
 
-    if ( ! new?$software_type )
+    if ( ! new?$software_type || new$software_type in from_mail_headers )
         return;
     else 
         s = cat(new$software_type);
@@ -115,9 +133,12 @@ event Software::version_change(old: Software::Info, new: Software::Info)
             $val=s
         ]];
 
+    # This may run on a proxy, which does not know the time of the packets.
+    local ts = new?$ts ? new$ts : network_time();
+
     if ( |pkg[new$host]| > 0 )
         {
-        Netbase::SEND(new$host, pkg[new$host]); 
+        Netbase::SEND(new$host, pkg[new$host], ts); 
         }
     }
 

@@ -1,0 +1,2417 @@
+#!/usr/bin/env python3
+"""Learns what is normal for the hosts that Netbase observes, on the sensor.
+
+netbase-learn run ...          follow the logs of all Zeek processes, and report what is unusual
+netbase-learn compare FILE...  find out from the rows that "run" wrote how well it does on your network
+netbase-learn merge FILE...    print the rows of these netbase_parts.log, merged
+
+"netbase-learn run --help" has the options. Needs nothing but Python 3.7 or later.
+"""
+
+import argparse
+import bisect
+import calendar
+import collections
+import functools
+import glob
+import gzip
+import hashlib
+import heapq
+import ipaddress
+import json
+import math
+import operator
+import os
+import random
+import re
+import signal
+import socket
+import sqlite3
+import struct
+import sys
+import time
+import zlib
+from array import array
+
+# The sets that netbase.log has as they are. Of the others, it has the number of values.
+LOGGED_SETS = {"ip_labels", "flow_labels", "software", "updated_software"}
+NOT_COUNTED = {"address", "starttime", "endtime", *LOGGED_SETS}
+
+# What is learned of a host: fields of netbase.log, each with the amount below which a difference
+# does not matter, and how to say it.
+FIELDS = {
+    "out_orig_bytes_sent": (100e3, "sent {} to external hosts"),
+    "out_orig_bytes_rcvd": (100e3, "received {} from external hosts"),
+    "inbound_server_bytes_sent": (100e3, "sent {} to external hosts in connections that it was not seen to open"),
+    "inbound_server_bytes_rcvd": (100e3, "received {} from external hosts in connections that it was not seen to open"),
+    "int_orig_bytes_sent": (100e3, "sent {} to internal hosts"),
+    "int_orig_bytes_rcvd": (100e3, "received {} from internal hosts"),
+    "ext_host_cnt": (10, "contacted {} external hosts"),
+    "int_host_cnt": (3, "contacted {} internal hosts"),
+    "ext_port_cnt": (3, "contacted {} ports of external hosts"),
+    "int_port_cnt": (3, "contacted {} ports of internal hosts"),
+    "ext_client_cnt": (10, "was contacted by {} external hosts"),
+    "int_client_cnt": (3, "was contacted by {} internal hosts"),
+    "out_rej_conns": (10, "had {} connections rejected by external hosts"),
+    "int_rej_conns": (3, "had {} connections rejected by internal hosts"),
+    "dns_as_client": (30, "sent {} DNS queries"),
+    "dns_nxdomain_rcvd": (10, "asked for {} names that do not exist"),
+    "dns_txt_queries": (10, "sent {} DNS queries for TXT records"),
+    "ssh_auth_fail_recvd": (3, "failed {} SSH logins"),
+    "ssh_auth_fail_sent": (3, "refused {} SSH logins"),
+    "long_conns": (0.5, "had {} long connection(s)"),
+}
+
+# What can be new about a host: the kind of Notice, and how to say it. Ports come from conn.log, the
+# others from the sets in netbase_parts.log.
+KINDS = {
+    "ext_port": ("New_External_Port", "used a new external destination port: "),
+    "int_port": ("New_Internal_Port", "used a new internal destination port: "),
+    "ext_asn": ("New_External_ASN", "contacted a new external ASN: AS"),
+    "ext_country": ("New_External_Country", "contacted a new country: "),
+    "software": ("New_Software", "uses new software: "),
+}
+PORTS = "ext_port", "int_port"
+SETS = {"ext_asns": "ext_asn", "ext_countries": "ext_country", "software": "software"}
+
+SLOTS = 48  # the hours of a workday, and those of a day off
+DAYS = 35  # how long it is remembered what a host did: what happens once a month is not unusual
+WEEK = 7  # days it takes to learn the most basic things
+TWICE = math.log10(2)  # the least by which something has to exceed what there was before
+RARE = 1  # what is new has to be something that is expected less than once in ten days
+EPHEMERAL = 32768  # from this port on, a program gets one of them if it does not care which
+WIREGUARD = 51820  # the only one of these for UDP that says something: a tunnel
+SHOWN = 50  # how many things a Notice lists
+AHEAD = 3600  # seconds a log can be ahead of the clock
+LARGEST = 1 << 53  # no number in the logs is as large as that, unless it is damaged
+
+
+class Observation:
+    """What is known of a host in an interval, from the parts that the processes wrote."""
+
+    __slots__ = "start", "end", "counts", "values", "more", "stats"
+
+    def __init__(self, row, largest=LARGEST):
+        """From one part. Raises one of BAD_LINE if it is damaged. The sums of several parts can be larger."""
+        self.start, self.end = row["starttime"], row["endtime"]
+        if not (0 <= self.start < largest and 0 <= self.end < largest):
+            raise ValueError("no time")
+        self.counts = {name: number(n, largest) for name, n in pairs(row["counts"])}
+        if not NOT_COUNTED.isdisjoint(self.counts):
+            raise ValueError("no counts")
+        self.values = {}
+        for name, value in pairs(row["values"]):
+            self.values.setdefault(name, set()).add(value)
+        self.more = {name: number(n, largest) for name, n in pairs(row["more"])}
+        self.stats = {}
+        for name, numbers in pairs(row["stats"]):
+            n, total, low, high = map(float, numbers.split(","))
+            if not (0 < n < largest and abs(total) < largest and -largest < low <= high < largest):
+                raise ValueError(numbers)
+            self.stats[name] = n, total, low, high
+
+    def add(self, other):
+        self.start, self.end = min(self.start, other.start), max(self.end, other.end)
+        for own, others in (self.counts, other.counts), (self.more, other.more):
+            for name, n in others.items():
+                own[name] = own.get(name, 0) + n
+        for name, values in other.values.items():
+            self.values.setdefault(name, set()).update(values)
+        for name, numbers in other.stats.items():
+            if name in self.stats:
+                (n, total, low, high), (n0, total0, low0, high0) = numbers, self.stats[name]
+                numbers = n + n0, total + total0, min(low, low0), max(high, high0)
+            self.stats[name] = numbers
+
+    def size(self):
+        """The bytes of memory that it can take. That is up to a host: it can have thousands of values."""
+        fields = len(self.counts) + 3 * len(self.stats) + 3 * len(self.values)
+        return 800 + 60 * fields + sum(150 + len(value) for values in self.values.values() for value in values)
+
+    def part(self):
+        """The same as a row."""
+        return {
+            "starttime": self.start,
+            "endtime": self.end,
+            "counts": ["%s=%d" % x for x in self.counts.items()],
+            "values": [name + "=" + value for name, values in self.values.items() for value in values],
+            "more": ["%s=%d" % x for x in self.more.items()],
+            "stats": ["%s=%s" % (name, ",".join(map(repr, numbers))) for name, numbers in self.stats.items()],
+        }
+
+    def fields(self):
+        """The fields of the row in netbase.log, except for counts that are 0."""
+        fields = dict(self.counts)
+        for name, values in self.values.items():
+            if name in LOGGED_SETS:
+                fields[name] = sorted(values)
+            else:
+                fields[count_of(name)] = len(values) + self.more.get(name, 0)
+        for name, (n, total, low, high) in self.stats.items():
+            # Rounded, because the last digits depend on the order of the parts.
+            fields.update({name + "_avg": float("%.9g" % (total / n)), name + "_min": low, name + "_max": high})
+        return {"starttime": self.start, "endtime": self.end, **dict(sorted(fields.items()))}
+
+
+def number(text, largest):
+    n = int(text)
+    if not 0 <= n < largest:
+        raise ValueError(text)
+    return n
+
+
+def pairs(entries):
+    for entry in entries:
+        name, _, value = entry.partition("=")
+        # The names are the same in all rows.
+        yield sys.intern(name), value
+
+
+def count_of(name):
+    """The field with the number of values in a set: ext_port_cnt for ext_ports."""
+    return re.sub("s$", "", re.sub("ies$", "y", name)) + "_cnt"
+
+
+class Merger:
+    """Puts the parts together, and tells when an interval has all of them."""
+
+    # Processes that are not waited for, in intervals:
+    PATIENCE = 2  # how long one has not written anything
+    BEHIND = 12  # how far one is behind the others, in the time of the traffic
+
+    def __init__(self, room=math.inf):
+        self.room = room  # bytes. If the observations take more, the oldest interval does not wait any longer.
+        self.waiting = 0  # bytes that they take
+        self.open = {}  # the start and the length of an interval: {address: Observation}
+        self.writers = {}  # each process: how far it is, and when it last wrote anything
+        self.length = 0  # of the last interval
+
+    def add(self, path, row, heard):
+        """What Parts.parse() makes of a row. *heard* is when the process wrote it."""
+        writer = path, row["peer"]
+        done = self.writers.get(writer, (0, 0))[0]
+        length = self.length = row["obs_interval"]
+        if is_done(row):
+            done = row["done_until"]
+        else:
+            hosts = self.open.setdefault((row["starttime"] // length * length, length), {})
+            host = hosts.setdefault(row["address"], row["observation"])
+            if host is not row["observation"]:
+                self.waiting -= host.size()
+                host.add(row["observation"])
+            self.waiting += host.size()
+        self.writers[writer] = done, heard
+
+    def complete(self, now=0):
+        """The intervals that all processes are done with, in order. What comes too late for that
+        turns up as another part of the same interval. Without *now*, there is more to read, so that
+        nobody knows yet who is quiet."""
+        for writer in [w for w, (_, heard) in self.writers.items() if now - heard > 86400]:
+            del self.writers[writer]
+        newest = max((done for done, _ in self.writers.values()), default=0)
+        until = min(
+            (
+                done
+                for done, heard in self.writers.values()
+                if now - heard < self.PATIENCE * self.length and newest - done <= self.BEHIND * self.length
+            ),
+            default=math.inf,
+        )
+        return self.take(until)
+
+    def take(self, until):
+        """The intervals that end until then, in order."""
+        for interval in sorted(self.open):
+            if sum(interval) <= until or self.waiting > self.room:
+                hosts = self.open.pop(interval)
+                self.waiting -= sum(host.size() for host in hosts.values())
+                yield interval, hosts
+
+
+def is_done(row):
+    """Whether a row of netbase_parts.log only says how far the process is."""
+    return row.get("done_until") is not None
+
+
+class Usual:
+    """What a field of a host is at each hour of a workday and of a day off."""
+
+    __slots__ = "mean", "drift", "xx", "xy", "deviations", "values", "deviation", "value"
+
+    def __init__(self):
+        self.mean = array("f", bytes(4 * SLOTS))
+        # How far the last half hour was from that, and what this says about the next interval.
+        self.drift, self.xx, self.xy = 0.0, 1.0, 0.5
+        # The highest deviation and the highest value of each of the last days, today included if
+        # they were reported.
+        self.deviations = array("f", bytes(4 * (DAYS + 1)))
+        self.values = array("f", bytes(4 * (DAYS + 1)))
+        # Those of today.
+        self.deviation = self.value = 0.0
+
+
+class Host:
+    __slots__ = "group", "seen", "day", "days", "n", "usual"
+
+    def __init__(self, day):
+        self.group = ""
+        self.seen = day  # the last day on which it did anything
+        self.day = day  # the last day that was learned
+        self.days = 0  # how many days were learned before that
+        self.n = array("f", bytes(4 * SLOTS))  # how many intervals the means are made of
+        self.usual = {}  # by field, if it was ever more than 0
+
+    def begin_day(self, day):
+        if day == self.day:
+            return
+        self.count_today(self.usual)
+        self.day = day
+        self.days += 1
+        i = self.days % (DAYS + 1)
+        for usual in self.usual.values():
+            usual.deviations[i] = usual.values[i] = usual.deviation = usual.value = 0.0
+
+    def count_today(self, fields):
+        """From now on, it takes more than what there was today to be reported.
+
+        That is the case after the day, or once it was reported. If it were so at once, something
+        that grows slowly enough would never be reported."""
+        i = self.days % (DAYS + 1)
+        for field in fields:
+            usual = self.usual[field]
+            usual.deviations[i] = max(usual.deviations[i], usual.deviation)
+            usual.values[i] = max(usual.values[i], usual.value)
+
+    def is_gone(self, day, least=0):
+        """Whether it is away for longer than it was here. Temporary IPv6 addresses soon are."""
+        here = self.days - (self.day - self.seen)
+        return day - self.seen > min(max(here, least), DAYS)
+
+
+class Judgement:
+    """What a host did in an interval, compared with what it usually does."""
+
+    __slots__ = "address", "field", "value", "expected", "highest", "most", "days"
+
+    def __init__(self, *args):
+        self.address, self.field, self.value, self.expected, self.highest, self.most, self.days = args
+
+    def score(self):
+        """How far this is above everything in the last days, in powers of ten."""
+        return scaled(self.field, self.value) - self.expected - self.highest
+
+    def takes(self, score):
+        """What the host would have had to do for this score."""
+        return unscaled(self.field, self.expected + self.highest + score)
+
+    def __str__(self):
+        text = "{} (expected {} at this hour".format(
+            FIELDS[self.field][1].format(amount(self.field, self.value)),
+            amount(self.field, unscaled(self.field, self.expected)),
+        )
+        if self.days == 0:
+            return text + ", new host)"
+        days = "a day" if self.days == 1 else "%d days" % self.days
+        return text + ", at most {} in {})".format(amount(self.field, self.most), days)
+
+
+def amount(field, n):
+    if n < FIELDS[field][0] / 1000:
+        n = 0
+    if "bytes" not in field:
+        return "%d" % round(n)
+    for unit in "bytes", "kB", "MB", "GB":
+        if round(n) < 1000:
+            return "%.3g %s" % (n, unit)
+        n /= 1000
+    return "%.3g TB" % n
+
+
+def scaled(field, value):
+    """Differences well below the unit do not matter. Well above it, only the factor does."""
+    return math.log10(1 + value / FIELDS[field][0])
+
+
+def unscaled(field, y):
+    return (10 ** max(y, 0) - 1) * FIELDS[field][0]
+
+
+class Volumes:
+    """Learns the numbers in the merged rows, and compares each row with what was there before.
+
+    Something is expected to be what it usually is at this hour, and more than that if it was more
+    in the last half hour. A host that is new is expected to be like the others with its labels."""
+
+    AWAY = 3  # days: what a host does not do for longer than a weekend does not count as usual
+
+    def __init__(self, model=None, max_hosts=20000):
+        self.model = model  # something else to predict the next value with
+        self.max_hosts = max_hosts
+        self.hosts = {}
+        self.groups = {}  # a field of the hosts with the same labels: the mean at each hour
+        self.group_highest = {}  # the same for the highest deviation of the last days
+        self.length = 0  # of an interval
+        self.day = 0  # the last day that was learned
+        self.days = 0  # how many days were learned before that
+        self.until = 0  # the end of the last interval that was learned
+
+    def judge(self, interval, rows, always=()):
+        """Compares an interval with what was there before, and learns it. Yields what is above
+        everything in the last days, and what these hosts did in any case."""
+        start, length = interval
+        if start < self.until - 86400:
+            # Such as from packets with a wrong time. Nobody knows any more what was usual then.
+            warn_of_old("Rows", start)
+            return
+        if length != self.length:
+            if self.length and start < self.until + 86400:
+                warn("Rows with an interval of %g s are left out, because there are others with %g s." % (length, self.length))
+                return
+            if self.length:
+                warn("Netbase::obs_interval has changed. Learning starts over.")
+            self.__init__(self.model, self.max_hosts)
+            self.length = length
+        local = time.localtime(start)
+        slot = local.tm_hour + 24 * (local.tm_wday >= 5)
+        late = start < self.until
+        if not late:
+            self.begin_day(day_of(start))
+            self.until = start + length
+
+        # Scans turn up addresses that no host has. A host is what opens connections.
+        new = [a for a, row in rows.items() if a not in self.hosts and (row.get("out_orig_conns") or row.get("int_orig_conns"))]
+        self.make_room(len(new))
+        for address in new[: self.max_hosts - len(self.hosts)]:
+            self.hosts[address] = Host(self.day)
+        for address, row in rows.items():
+            host = self.hosts.get(address)
+            if host:
+                host.begin_day(self.day)
+                host.seen = self.day
+                host.group = ",".join(row.get("ip_labels", ()))
+
+        # The means go by days, however long an interval is.
+        a_day = max(1, 3600 / length)
+        keep_drift, keep_xx = 0.7 ** (length / 600), 0.998 ** (length / 600)
+        sums = collections.defaultdict(float)
+        sizes = collections.Counter()
+        for address in rows if late else self.hosts:
+            host = self.hosts.get(address)
+            if not host or host.day != self.day:
+                continue
+            row = rows.get(address, {})
+            days = min(host.days, DAYS)
+            n = host.n[slot]
+            own = n / (n + 2 * a_day)
+            # The most that the others with its labels do counts less with every day that a host is known.
+            young = 1 - days / DAYS
+            sizes[host.group] += 1
+            for field in FIELDS:
+                value = row.get(field, 0)
+                usual = host.usual.get(field)
+                if not usual:
+                    if not value and address not in always:
+                        continue
+                    usual = Usual()
+                    if value:
+                        host.usual[field] = usual
+                y = scaled(field, value)
+                group = self.groups.get((host.group, field))
+                base = own * usual.mean[slot] + (1 - own) * (group[slot] if group else 0)
+                trust = min(max(usual.xy / usual.xx, 0), 1)
+                highest, most = max(usual.deviations), max(usual.values)
+                # If there was more than usual in the last half hour, expect more now. Less than usual is
+                # no reason to expect less: what usually happens can also come later.
+                expected = base + max(trust * usual.drift, 0)
+                if host.days:
+                    # But not more than on the days before. Otherwise, something that grows slowly would
+                    # never be reported.
+                    expected = max(base, min(expected, scaled(field, most)))
+                if self.model:
+                    expected = self.model(address, field, slot, y, base, usual.drift, trust)
+                if young > 0:
+                    highest = max(highest, young * self.group_highest.get((host.group, field), 0))
+                else:
+                    # What exceeds everything in the last days does so however it came about.
+                    highest = min(highest, scaled(field, most) - expected)
+                if y - expected - highest > TWICE or address in always:
+                    yield Judgement(address, field, value, expected, highest, most, days)
+                usual.deviation = max(usual.deviation, y - expected)
+                usual.value = max(usual.value, value)
+                if late:
+                    continue
+                error = y - base
+                usual.xx = keep_xx * usual.xx + usual.drift ** 2
+                usual.xy = keep_xx * usual.xy + usual.drift * error
+                usual.drift = keep_drift * usual.drift + (1 - keep_drift) * error
+                usual.mean[slot] += (y - usual.mean[slot]) / min(n + 1, 10 * a_day)
+                sums[host.group, field] += y
+            if not late:
+                host.n[slot] = n + 1
+
+        for key in set(sums).union(k for k in self.groups if k[0] in sizes) if not late else ():
+            group = self.groups.setdefault(key, array("f", bytes(4 * SLOTS)))
+            group[slot] += (sums.get(key, 0) / sizes[key[0]] - group[slot]) / (2 * a_day)
+
+    def reported(self, judgements):
+        for j in judgements:
+            self.hosts[j.address].count_today([j.field])
+
+    def make_room(self, n):
+        """For n more hosts."""
+        if len(self.hosts) + n > self.max_hosts:
+            self.forget(self.day)
+        if len(self.hosts) + n > self.max_hosts:
+            warn("There are more than %d hosts (--max-hosts). The others are left out." % self.max_hosts)
+
+    def forget(self, day, least=0):
+        for address in [address for address, host in self.hosts.items() if host.is_gone(day, least)]:
+            del self.hosts[address]
+
+    def begin_day(self, day):
+        if day <= self.day:
+            return
+        self.forget(day, WEEK)
+        self.days = self.days + 1 if self.hosts else 0
+        self.day = day
+        sizes = collections.Counter()
+        highest = collections.defaultdict(list)
+        for host in self.hosts.values():
+            if day - host.seen <= self.AWAY:
+                host.begin_day(day)
+            if host.days >= WEEK:
+                sizes[host.group] += 1
+                for field, usual in host.usual.items():
+                    highest[host.group, field].append(max(usual.deviations))
+        # What one in twenty of them exceeds.
+        self.group_highest = {}
+        for (group, field), values in highest.items():
+            self.group_highest[group, field] = nth_highest(math.ceil(sizes[group] / 20), values, 0)
+
+    def set_back(self, now):
+        """The clock was wrong when all this was logged."""
+        self.until, self.day = min(self.until, now), min(self.day, day_of(now))
+        for host in self.hosts.values():
+            host.seen = min(host.seen, self.day)
+
+
+def day_of(at):
+    """The number of the day, in local time."""
+    return int(at + time.localtime(at).tm_gmtoff) // 86400
+
+
+class Limits:
+    """Sets the scores it takes to be reported so that there are as many reports a day as wanted."""
+
+    def __init__(self, per_day):
+        # What there are limits for, and the least that they can be.
+        self.least = {**dict.fromkeys(FIELDS, TWICE), **dict.fromkeys(KINDS, -math.inf)}
+        self.per_day = per_day  # of all together
+        # For each of them, the number of the day, and the hosts with the highest scores of the last days.
+        # The logs can have begun at different times.
+        self.today = dict.fromkeys(self.least, 0)
+        self.scores = {name: {} for name in self.least}
+        self.set()
+
+    def begin(self, names, day):
+        """The day for some of them. Day 1 is the first one that there are scores of."""
+        if any(self.today[name] != day for name in names):
+            for name in names:
+                self.today[name] = day
+                self.scores[name] = {d: scores for d, scores in self.scores[name].items() if 0 < day - d <= DAYS}
+            self.set()
+
+    def set(self):
+        """Sets the limits of a day, by what there was on the days before."""
+        before = {name: [x for day, x in days.items() if day != self.today[name]] for name, days in self.scores.items()}
+        days = {name: min(today - 1, DAYS) for name, today in self.today.items()}
+        # All get the same share, but what some have no use for goes to the others. Without GeoIP, for
+        # example, there are no new countries. On the first day, nobody knows that.
+        a_day = [sum(map(len, before[name])) / n if n > 0 else 0 if n < 0 else math.inf for name, n in days.items()]
+        share, others = self.per_day, len(a_day)
+        for n in sorted(a_day)[:-1]:
+            if n < share / others:
+                share, others = share - n, others - 1
+        share /= others
+        # There are days on which many hosts do the same for the first time, such as updates. One of these
+        # can have as many reports as a week, and must not set the limits of the weeks that follow.
+        a_week = max(1, round(share * WEEK))
+        self.most = {name: max(1, round(share * min(n + 1, WEEK))) for name, n in days.items()}
+        self.limits = {}
+        for name, n in days.items():
+            scores = (score for x in before[name] for score in heapq.nlargest(a_week, x.values()))
+            self.limits[name] = nth_highest(max(1, round(share * n)), scores, self.least[name])
+
+    def now(self, name):
+        """What it takes to be reported."""
+        today = self.scores[name].get(self.today[name], {})
+        return max(self.limits[name], nth_highest(self.most[name], today.values(), self.least[name]))
+
+    def add(self, name, address, score):
+        today = self.scores[name].setdefault(self.today[name], {})
+        today[address] = max(score, today.get(address, score))
+        if len(today) > self.per_day * WEEK:
+            # No share can be larger than that.
+            del today[min(today, key=today.get)]
+
+    def exceeds(self, name, address, score):
+        """Whether to report this."""
+        limit = self.now(name)
+        self.add(name, address, score)
+        return score > limit
+
+    def reached(self, judgements):
+        """What is to be reported of an interval, the most unusual things first."""
+        limits = {name: self.now(name) for name in {j.field for j in judgements}}
+        found = []
+        for j in judgements:
+            score = j.score()
+            if score > limits[j.field]:
+                found.append((score - limits[j.field], j))
+            if score > TWICE:
+                self.add(j.field, j.address, score)
+        return [j for _, j in sorted(found, key=lambda x: -x[0])]
+
+
+def nth_highest(n, scores, otherwise):
+    highest = heapq.nlargest(n, scores)
+    return highest[-1] if len(highest) == n else otherwise
+
+
+class Known:
+    """A host, and what it used in the last weeks."""
+
+    __slots__ = "name", "since", "last", "opens", "used", "recent", "asked"
+
+    def __init__(self, name, now, day, opens=False):
+        self.name = name  # see host_of()
+        self.since = now  # when it turned up
+        self.last = day  # the last day on which it did anything
+        self.opens = opens  # whether it ever opened a connection
+        self.used = {}  # by kind: the values, each with the last day on which it was used
+        # By kind: the last days with something new. When that began, the value that the fewest hosts use,
+        # and how many News there were.
+        self.recent = {}
+        self.asked = {}  # UDP ports on which others contacted it, today or yesterday: the last day
+
+
+class News:
+    """What a host used for the first time, at about the same time."""
+
+    __slots__ = "host", "source", "kind", "at", "until", "before", "span", "found"
+
+    def __init__(self, *args):
+        self.host, self.source, self.kind = args[:3]  # the name of the host, and its address
+        self.at, self.until = args[3:5]  # when it began, and when it is complete
+        # A value for each day on which something was new to it before, and in how many seconds that was.
+        self.before, self.span = args[5:]
+        self.found = []  # each value, how to show it, the server if there is one, and the uid
+
+
+class Habits:
+    """Remembers what hosts use, such as ports, and tells how surprising it is if one of them uses
+    something new.
+
+    That depends on how often this host has something new, on how many hosts use the same, and on how
+    many used what was new to this host before."""
+
+    LONGER = 4  # times: how much longer it takes for News to be complete with each of the same day
+    RECENT = 12  # so many days with something new tell what is to be expected of a host
+    MOST = 1000  # values of a kind that are remembered for a host
+    # For each host that there is room for: values that are remembered, of all kinds, and values that wait
+    # until the News are complete.
+    VALUES, WAITING = 100, 25
+
+    def __init__(self, wait, max_hosts=20000, suppressed=lambda source, what, server: False):
+        # Seconds: what is new to a host within this time is reported together. That gets longer with
+        # everything else on the same day. If the score got lower instead, one or two harmless things would
+        # hide what comes after them.
+        self.wait = wait
+        self.max_hosts = max_hosts
+        self.suppressed = suppressed  # what is not to be reported is not counted as new, either
+        self.hosts = {}
+        self.users = collections.Counter()  # kind and value: how many hosts use it
+        self.total = 0  # how many values all of them have
+        self.news = {}  # host and kind: what is not complete yet
+        self.queue = []  # when that will be the case, a heap
+        self.waiting = 0  # values in the news
+        self.now = self.day = 0
+        self.since = 0  # when learning began
+        self.days = 0  # how many days were learned before this one
+        self.cleared = {}  # the last day on which there was no room for hosts that open connections, or do not
+
+    def begin(self, at):
+        """Whether what happened then counts. If it is a day older than something else, its time is
+        wrong."""
+        if at > self.now:
+            self.now = at
+            if at // 86400 > self.day:
+                self.begin_day(int(at // 86400))
+        return at > self.now - 86400
+
+    def begin_day(self, day):
+        self.day = day
+        for name, host in list(self.hosts.items()):
+            for kind, values in host.used.items():
+                self.forget(kind, values, [value for value, last in values.items() if day - last > DAYS])
+            self.forget("asked", host.asked, [port for port, last in host.asked.items() if day - last > 1])
+            if day - host.last > DAYS:
+                del self.hosts[name]
+        self.days += 1
+        if not self.hosts:
+            self.days, self.since = 0, self.now
+
+    def forget(self, kind, values, old):
+        self.total -= len(old)
+        for value in old:
+            del values[value]
+            self.users[kind, value] -= 1
+            if self.users[kind, value] <= 0:
+                del self.users[kind, value]
+
+    def make_room(self):
+        """A tenth of all values has to go. Hosts that have the most of a kind forget some of these, until
+        all of them have the same number."""
+        why = "Hosts use more than %d ports and the like (--max-hosts). Those with the most forget some." % self.total
+        warn(why, (why, self.day))
+        lists = [x for host in self.hosts.values() for x in (*host.used.items(), ("asked", host.asked))]
+        lists.sort(key=lambda x: len(x[1]))
+        room = self.total * 9 // 10
+        for i, (kind, values) in enumerate(lists):
+            most = room // (len(lists) - i)
+            if len(values) > most:
+                self.forget_oldest(kind, values, len(values) - most)
+            room -= len(values)
+
+    def forget_oldest(self, kind, values, n):
+        """So many of them. Of those that were last used on the same day, those that nobody else uses are the
+        first to go."""
+        self.forget(kind, values, sorted(values, key=lambda value: (values[value], self.users[kind, value]))[:n])
+
+    def remember(self, kind, values, value):
+        """Whether it is new. *values* has all of the kind that a host uses, and when it last did."""
+        # Put at the end, so that the ones not used for longest come first.
+        is_new = values.pop(value, None) is None
+        if is_new:
+            if self.total >= self.VALUES * self.max_hosts:
+                self.make_room()
+            if len(values) >= self.MOST:
+                # Such as the ports of a host in a peer-to-peer network, or of a telephone system
+                self.forget_oldest(kind, values, len(values) - self.MOST * 9 // 10)
+            self.total += 1
+        values[sys.intern(value)] = self.day
+        return is_new
+
+    def meet(self, address, opens=True):
+        """The host that did something now, if there is room for it."""
+        name, opens = host_of(address), bool(opens)
+        host = self.hosts.get(name)
+        if not host:
+            if not self.has_room(opens):
+                return None
+            host = self.hosts[name] = Known(name, self.now, self.day)
+        host.last = self.day
+        host.opens |= opens
+        return host
+
+    def has_room(self, opens):
+        """For one more host."""
+        # A firewall can answer for all addresses of a network. So those that never open a connection only
+        # get half of the room.
+        room = self.max_hosts if opens else self.max_hosts // 2
+        if len(self.hosts) >= room and self.cleared.get(opens) != self.day:
+            self.cleared[opens] = self.day
+            self.clear(opens)
+        if len(self.hosts) >= room and opens:
+            warn("There are more than %d hosts (--max-hosts). The others are left out." % self.max_hosts)
+        return len(self.hosts) < room
+
+    def clear(self, opens):
+        """Forgets hosts that are away for longer than they were here. False addresses soon are. One that
+        never opens a connection only takes the place of others like that."""
+        for name, host in list(self.hosts.items()):
+            if self.day - host.last > host.last - host.since // 86400 and (opens or not host.opens):
+                for kind, values in (*host.used.items(), ("asked", host.asked)):
+                    self.forget(kind, values, list(values))
+                del self.hosts[name]
+
+    def add(self, at, host, kind, source, value, shown, server=None, uid=None):
+        """A host used a value at this time: see News."""
+        if not self.remember(kind, host.used.setdefault(kind, {}), value):
+            return
+        self.users[kind, value] += 1
+        if self.suppressed(source, "%s=%s" % (kind, value), server and server[0]):
+            return
+        recent = host.recent.setdefault(kind, [])
+        news = self.news.get((host.name, kind))
+        if not news:
+            before = self.before(host, kind)
+            if not recent or recent[-1][0] <= self.now - 86400:
+                recent.append([self.now, value, 0])
+                del recent[: -self.RECENT]
+            until = self.now + min(self.wait * self.LONGER ** recent[-1][2], 86400)
+            recent[-1][2] += 1
+            news = self.news[host.name, kind] = News(host.name, source, kind, at, until, *before)
+            heapq.heappush(self.queue, (until, host.name, kind))
+        if recent and self.users[kind, value] < self.users[kind, recent[-1][1]]:
+            recent[-1][1] = value
+        if len(news.found) < self.MOST:
+            news.found.append((value, shown, server, uid))
+            self.waiting += 1
+
+    def before(self, host, kind):
+        """What was new to a host before: see News."""
+        span = self.span(host.since)
+        recent = [x for x in host.recent.get(kind, []) if x[0] >= self.now - span]
+        if len(recent) == self.RECENT:
+            span = max(self.now - recent[0][0], 3600)
+        return [value for _, value, _ in recent], span
+
+    def span(self, since):
+        """The last seconds that tell how often a host has something new, if it is known since then."""
+        known = self.now - since
+        # On its first day, everything is new. That is left out as soon as there is another whole day.
+        return min(max(known - 86400, min(known, 86400), 3600), DAYS * 86400)
+
+    def due(self, now=None):
+        """The news that nothing more is added to."""
+        now = now or self.now
+        while self.queue and (self.queue[0][0] <= now or self.waiting > self.WAITING * self.max_hosts):
+            _, host, kind = heapq.heappop(self.queue)
+            news = self.news.pop((host, kind))
+            self.waiting -= len(news.found)
+            # By now, some of that can be in the suppressions.
+            news.found = [
+                (value, shown, server, uid)
+                for value, shown, server, uid in news.found
+                if not self.suppressed(news.source, "%s=%s" % (kind, value), server and server[0])
+            ]
+            if news.found:
+                yield news
+
+    def score(self, news):
+        """In how many days something like this is to be expected once, in powers of ten. What the
+        fewest hosts use comes first after that."""
+        news.found.sort(key=lambda x: self.users[news.kind, x[0]])
+        users = max(self.users[news.kind, news.found[0][0]], 1)
+        if users - 1 > (len(self.hosts) - 1) / 4 and news.kind not in PORTS:
+            # That one more host does it does not say anything. A port can still be wrong for this host.
+            return 0
+        n = len(news.before)
+        often = (n + 1) / news.span * 86400
+        # How likely it is that no more hosts than that use what is new to this one. What the share of
+        # these hosts says has to give way to what this host did, because some always have something
+        # that nobody else uses. But once is no habit.
+        rare = max(0, sum(self.users[news.kind, value] <= users for value in news.before) - 1)
+        likely = (rare + self.RECENT * users / (len(self.hosts) + 1)) / (n + self.RECENT)
+        # Hosts that are equally quiet must not have the same score. All of them would exceed a limit,
+        # or none. An attacker must not be able to pick a time that is good in this respect.
+        chance = zlib.crc32(("%s %s %d %d" % (news.host, news.kind, news.at, len(self.users))).encode()) / (1 << 32)
+        return -math.log10(often * likely) + chance / 10
+
+    def highest(self):
+        """The score if a host had nothing new for as long as that is known, and nobody else uses what
+        it has now. It gets higher with every day that is learned, and with every host."""
+        return math.log10(self.span(self.since) / 86400 * (len(self.hosts) + 1))
+
+    def set_back(self, now):
+        """The clock was wrong when all this was logged."""
+        self.news.clear()
+        self.queue.clear()
+        self.waiting = 0
+        self.now, self.day = min(self.now, now), min(self.day, int(now // 86400))
+        self.since = min(self.since, now)
+        for host in self.hosts.values():
+            host.since, host.last = min(host.since, now), min(host.last, self.day)
+            for kind, values in host.used.items():
+                host.used[kind] = {value: min(last, self.day) for value, last in values.items()}
+            for kind, recent in host.recent.items():
+                host.recent[kind] = [[min(at, now), value, times] for at, value, times in recent]
+            host.asked = {port: min(last, self.day) for port, last in host.asked.items()}
+
+
+class Seen:
+    """Roughly, who contacted whom in the last day or two, and which servers many hosts contact, in
+    no more than 80 MB."""
+
+    SIZE = 1 << 24  # bytes of each table: one for every server, or the bits of the pairs of host and server
+    BITS = struct.Struct(">3I20x")  # three of them for each pair, so that hardly any other has the same
+    MANY = 4  # hosts
+    MOST = 255  # hosts, there is no telling if there are more
+
+    def __init__(self):
+        # The places of pairs and servers depend on it. Who knew it could choose a server with the place of one that
+        # many hosts contact.
+        self.key = os.urandom(16)
+        # Today and yesterday: whether a host contacted a server, and how many hosts did.
+        self.pairs = [bytearray(self.SIZE), bytearray(self.SIZE)]
+        self.hosts = [bytearray(self.SIZE), bytearray(self.SIZE)]
+        # For how many more days a server counts as one that many hosts contact.
+        self.popular = bytearray(self.SIZE)
+        self.n = 0  # pairs of today
+        self.began = self.day = 0  # when that began, and when the last day did
+
+    def before(self, source, server, now, begins=True):
+        """Whether the source contacted the server before. If it did, that counts for today, too. *begins* is
+        whether this is certainly a contact. If not, nothing is remembered about a new pair."""
+        if now - self.day >= 86400:
+            passed = int(now - self.day) // 86400
+            self.popular = self.popular.translate(bytes(max(0, i - passed) for i in range(256)))
+            self.day = now
+        if self.n > self.SIZE // 5 or now - self.began >= 86400:
+            self.pairs = [bytearray(self.SIZE), self.pairs[0]]
+            self.hosts = [bytearray(self.SIZE), self.hosts[0]]
+            self.n, self.began = 0, now
+        bits = [i % (8 * self.SIZE) for i in self.BITS.unpack(self.digest(source, *server))]
+        if self.has(self.pairs[0], bits):
+            return True
+        known = self.has(self.pairs[1], bits)
+        if known or begins:
+            for i in bits:
+                self.pairs[0][i >> 3] |= 1 << (i & 7)
+            self.n += 1
+            i = self.place(server)
+            self.hosts[0][i] = min(self.hosts[0][i] + 1, self.MOST)
+            if self.hosts[0][i] >= self.MANY:
+                self.popular[i] = DAYS
+        return known
+
+    @staticmethod
+    def has(pairs, bits):
+        for i in bits:
+            if not pairs[i >> 3] & 1 << (i & 7):
+                return False
+        return True
+
+    def sources(self, server):
+        """How many hosts contacted the server."""
+        i = self.place(server)
+        return max(self.hosts[0][i], self.hosts[1][i])
+
+    def is_popular(self, server):
+        """Whether many hosts contacted the server on the same day in the last weeks."""
+        return self.popular[self.place(server)] > 0
+
+    def place(self, server):
+        return self.BITS.unpack(self.digest(*server))[0] % self.SIZE
+
+    def digest(self, *what):
+        # With a CRC, the key would not help: texts of the same length and CRC have it behind any key.
+        return hashlib.sha256(self.key + " ".join(what).encode()).digest()
+
+
+class Contacts:
+    """When a host began to contact a server."""
+
+    __slots__ = "times", "recent", "last", "counted", "uid", "found", "heard", "points", "floor", "is_regular"
+
+    SLOT = 10  # seconds
+    SLOTS = 4 * 360  # of the last four hours
+
+    def __init__(self, start, floor=0):
+        self.times = array("d", [start])
+        self.recent = 1  # one bit for each slot, whether there was a contact. The lowest is that of the last one.
+        self.last = self.counted = start  # the last contact, and the last one that was worth a point
+        self.uid = None  # that of the last connection, if there is something to look at
+        self.found = None  # what there is to report: that uid, and what Beacons.find() says
+        self.heard = start  # when that was logged
+        self.points = 1  # see Beacons.make_room()
+        self.floor = floor  # points that it had from the beginning
+        self.is_regular = False  # so far
+
+    def mark(self, start):
+        """There was contact then. That can be before the last one."""
+        later = int(start // self.SLOT) - int(self.last // self.SLOT)
+        if later >= self.SLOTS:
+            self.recent = 1
+        elif later >= 0:
+            self.recent = (self.recent << later | 1) & (1 << self.SLOTS) - 1
+        elif later > -self.SLOTS:
+            self.recent |= 1 << -later
+        self.last = max(self.last, start)
+
+    def runs(self, pause):
+        """For how many seconds there was contact each time, in the last four hours, before a pause as long as that.
+        One that is up to a slot shorter can count as well."""
+        empty = int(pause // self.SLOT) - 1  # so many slots, or one more
+        runs = (run.strip("0") for run in format(self.recent, "b").split("0" * empty))
+        return [(len(run) - 1) * self.SLOT for run in runs if run]
+
+
+class Beacons:
+    """Finds hosts that begin to contact an external server at regular intervals, or all the time.
+
+    If many hosts contact the server, one of them is reported for all. It is not left out just because
+    of the others: they can have the same malware, or the packets with their addresses are not theirs."""
+
+    CONTACTS = 12  # the least it takes
+    LASTS = 3 * 3600  # seconds the contacts have to go on for, not counting pauses
+    # Seconds. What follows this closely belongs to the same contact. That makes other contacts look
+    # more regular than they are, unless they are at least five times as far apart. So look twice.
+    JOIN = 3, 30
+    EACH = 5  # contacts each time, at most, if they are farther apart than that
+    SPREAD = 0.35  # half of the gaps differ from the usual one by less than this part of it, see find()
+    FEW = 36  # with fewer gaps than that, it has to be two of three
+    # Seconds, or up to 10 less, see Contacts.runs()
+    PAUSE = 120  # A server is contacted all the time if there is never as much in between.
+    DENSE = 30  # With less than this in between, it can also stop for a quarter of the time.
+    LONG = 600  # seconds after which that counts as another contact, see make_room()
+    KEEP = 360  # how many contacts with a server are remembered
+
+    def __init__(self, max_series=500000):
+        self.max_series = max_series  # as many can also be known
+        self.series = {}  # source and server: Contacts
+        self.floor = 0  # points
+        self.known = {}  # source and what tells one server from another: when it was last found
+        self.told = {}  # source: when it was last reported
+        self.seen = Seen()
+        self.now = self.looked = 0
+        self.began = self.days = 0  # when the last day of learning began, and how many there were
+
+    def add(self, end, start, source, server, uid, begins=True):
+        """A connection. The server is a tuple of address, port and protocol. If it is not certain that it *begins*
+        with a packet of the source, it only counts if there was such a contact before."""
+        if end - self.now > DAYS * 86400:
+            self.days = 0
+        self.now = max(self.now, end)
+        if self.now - self.began >= 86400:
+            self.began = self.now
+            self.days += 1
+        # Most servers are only contacted once. Of those that are common, there is nothing new to say.
+        if not self.seen.before(source, server, self.now, begins) or self.is_common(server):
+            return
+        key = source, server
+        contacts = self.series.get(key)
+        if contacts is None:
+            if not is_host(server[0]):
+                return
+            if len(self.series) >= self.max_series:
+                self.make_room()
+            contacts = self.series[key] = Contacts(start, self.floor)
+        elif start >= contacts.last:
+            if start - contacts.last >= self.JOIN[0]:
+                contacts.times.append(start)
+            if start - contacts.last >= self.JOIN[1] or start - contacts.counted >= self.LONG:
+                contacts.points += 1
+                contacts.counted = start
+        else:
+            # Long connections are logged late, and so is everything from a process that is behind.
+            i = bisect.bisect(contacts.times, start)
+            others = contacts.times[max(i - 1, 0) : i + 1]
+            if all(abs(start - other) >= self.JOIN[0] for other in others):
+                contacts.times.insert(i, start)
+                contacts.points += all(abs(start - other) >= self.JOIN[1] for other in others)
+        contacts.mark(start)
+        contacts.uid, contacts.heard = uid, self.now
+        if len(contacts.times) > self.KEEP:
+            del contacts.times[0]
+
+    def is_common(self, server):
+        """Whether many hosts contact the server, and somebody is known to do that regularly."""
+        anybody = self.anybody(server)
+        if anybody not in self.known or not self.seen.is_popular(server):
+            return False
+        self.known[anybody] = self.now
+        return True
+
+    @staticmethod
+    def anybody(server):
+        address, port, protocol = server
+        return "", network(address), port, protocol
+
+    def make_room(self):
+        """A tenth of the pairs has to go: at first those that are overdue, and then those with the fewest
+        points. That is one for each contact. Connections less than half a minute apart are a single one, or
+        else a beacon that makes several each time would be overdue soon after them. If they go on, they count
+        again after ten minutes. Those that come later begin with as many points as the last one that went. So
+        nobody keeps a place without going on, and to hide a beacon, there have to be as many contacts of
+        others as there are places, for each of its own. No packet is worth more than a point."""
+
+        def rank(key):
+            contacts = self.series[key]
+            # A pair can have several connections each time, and more points than times that are remembered.
+            gaps = min(contacts.points, len(contacts.times)) - 1
+            silent = self.now - contacts.heard
+            # Contacts more than half a minute apart can still be the first of several times.
+            is_overdue = silent > 3 * self.LONG and silent * gaps > 3 * (contacts.last - contacts.times[0])
+            # Some computers are only on for an hour or two a day.
+            is_on_time = contacts.is_regular or bool(contacts.found) or not is_overdue
+            return is_on_time, contacts.floor + contacts.points, contacts.heard
+
+        gone = sorted(self.series, key=rank)[: max(len(self.series) // 10, 1)]
+        is_on_time, points, _ = rank(gone[-1])
+        if is_on_time:
+            self.floor = points
+        for key in gone:
+            del self.series[key]
+        why = "Hosts contact more than %d servers again and again (--max-pairs). Those with the fewest contacts are left out." % self.max_series
+        # On every day that it is like this
+        warn(why, (why, self.now // 86400))
+
+    def look(self, learning, suppressed=lambda source, server: False):
+        """Goes through the contacts since the last look. Returns what there is to report of each host. That
+        keeps its place until there is a Notice about it."""
+        self.looked, news = self.now, {}
+        for key, contacts in list(self.series.items()):
+            source, server = key
+            if not self.is_common(server):
+                found = contacts.uid and self.find(contacts)
+                if found:
+                    contacts.found = contacts.uid, *found
+                contacts.uid = None
+                if contacts.found:
+                    if suppressed(source, server):
+                        self.know(source, server)
+                    elif learning or any(name in self.known for name in self.names(source, server)):
+                        self.know(source, server, everybody=learning)
+                    else:
+                        news.setdefault(source, []).append((server, *contacts.found))
+                    continue
+                # Pauses happen, such as nights and weekends.
+                if self.now - contacts.heard <= (3 * 86400 if len(contacts.times) > 5 else 4 * 3600):
+                    continue
+            del self.series[key]
+        for past, days in (self.known, DAYS), (self.told, 1):
+            for key in [key for key, at in past.items() if self.now - at >= days * 86400]:
+                del past[key]
+        if len(self.known) > self.max_series:
+            warn("Hosts contact more than %d servers regularly (--max-pairs). Some of them can be reported again." % self.max_series)
+            for key in sorted(self.known, key=self.known.get)[: len(self.known) - self.max_series]:
+                del self.known[key]
+        # A host that is full of them, such as one in a peer-to-peer network, is reported once a day.
+        return {source: sorted(found, key=lambda x: (not x[2], x[3])) for source, found in news.items() if source not in self.told}
+
+    @staticmethod
+    def names(source, server):
+        """What this is known as."""
+        address, port, protocol = server
+        host = host_of(source)
+        yield host, network(address), port, protocol
+        if protocol == "udp":
+            # Some devices contact the same server on another port every time.
+            yield host, address, protocol
+
+    def know(self, source, server, everybody=False):
+        """There is nothing more to say about that. *everybody* is for other hosts, too, if there are many."""
+        self.known.update(dict.fromkeys(self.names(source, server), self.now))
+        if everybody and self.seen.is_popular(server):
+            self.known[self.anybody(server)] = self.now
+        self.series.pop((source, server), None)
+
+    def reported(self, source, found):
+        """There is a Notice about the host now, which has this. What else there is about it is due a day
+        later, and other hosts are still reported if they contact a server that no Notice has."""
+        self.told[source] = self.now
+        for server, *_ in found:
+            self.know(source, server, everybody=True)
+
+    def find(self, contacts):
+        """The usual time from one contact to the next, how much it differs from that, for how long this
+        goes on, and how many contacts there are each time. If there is contact all the time, but not
+        regularly, the first one is 0."""
+        contacts.is_regular = False
+        best, most, regular = None, 0, []
+        for join, each, least, gaps in self.gaps(contacts.times):
+            n = len(gaps)
+            usual = gaps[n // 2]
+            # Even at random times, gaps are the more alike the longer the shortest possible one is, and the
+            # more of them are taken together.
+            off = self.SPREAD * (usual - least) / each**0.5
+            near = bisect.bisect_left(gaps, usual + off) - bisect.bisect_right(gaps, usual - off)
+            if near <= (2 * n // 3 if n < self.FEW * each else n // 2) or usual < 5 * join * each:
+                continue
+            contacts.is_regular = True
+            # Four contacts in 20 minutes are one every 5 minutes, if the gaps between these are regular, too.
+            same = (x for x in regular if not each % x[0] and abs(usual - each // x[0] * x[1]) < 0.1 * usual)
+            regular.append(next(same, (each, usual, gaps)))
+            lasted = max(sum(contacts.runs(3 * usual)), sum(gaps[: bisect.bisect(gaps, 3 * usual)]) / each)
+            # The simplest one, unless another is much more regular
+            if lasted >= self.LASTS and near / n > 1.2 * most:
+                best, most = (*regular[-1], lasted), near / n
+        if best:
+            each, usual, gaps, lasted = best
+            return usual, sorted(abs(gap - usual) for gap in gaps)[len(gaps) // 2] / usual, lasted, each
+        if bin(contacts.recent).count("1") < self.LASTS / self.PAUSE:
+            return None  # That is too little for contact all the time, and most of them are like that.
+        constant = max(contacts.runs(self.PAUSE)[-1], sum(contacts.runs(self.DENSE)))
+        return (0, 0, constant, 0) if constant >= self.LASTS else None
+
+    def gaps(self, times):
+        """The gaps between contacts, sorted, and the shortest that they can be. If a beacon makes three
+        connections each time, for example, those from each of them to the third one after it are regular."""
+        for join in self.JOIN:
+            begin = [i for i, t in enumerate(times) if not i or t - times[i - 1] >= join]
+            if join != self.JOIN[0] and len(begin) == len(times):
+                return  # that would be the same again
+            # A contact also takes some time itself.
+            lengths = sorted(times[after - 1] - times[i] for i, after in zip(begin, [*begin[1:], len(times)]))
+            least = lengths[len(lengths) // 2] + join
+            times = [times[i] for i in begin]
+            for each in range(1, self.EACH + 1):
+                if len(times) < self.CONTACTS * each:
+                    break
+                yield join, each, least * each, sorted(map(operator.sub, times[each:], times))
+
+    def set_back(self, now):
+        """The clock was wrong when all this was logged."""
+        self.series, self.told = {}, {}
+        self.known = {key: min(at, now) for key, at in self.known.items()}
+        self.now, self.looked, self.began = (min(at, now) for at in (self.now, self.looked, self.began))
+        self.seen.began, self.seen.day = min(self.seen.began, now), min(self.seen.day, now)
+
+
+@functools.lru_cache(maxsize=1 << 16)
+def network(address):
+    """The /24 or /64 of an address. Many services have several addresses in it."""
+    if ":" in address:
+        return str(ipaddress.ip_network(address + "/64", strict=False))
+    return address.rpartition(".")[0]
+
+
+@functools.lru_cache(maxsize=1 << 16)
+def host_of(address):
+    """The address, or its /64 if it is an IPv6 address with a random end. Computers use another one of
+    these every day, which does not make them another host."""
+    if ":" in address:
+        end = int(ipaddress.ip_address(address)) % (1 << 64)
+        from_mac = end >> 24 & 0xFFFF == 0xFFFE
+        # By hand or by DHCP, such as ::1:25 or ::192:168:1:25.
+        assigned = end < 1 << 32 or end & 0xF000F000F000F000 == 0
+        if not from_mac and not assigned:
+            return network(address)
+    return address
+
+
+def check_address(address):
+    """Damaged lines have to turn up while they are read. Later, they would stop the program, and again
+    after each start."""
+    try:
+        socket.inet_pton(socket.AF_INET6 if ":" in address else socket.AF_INET, address)
+    except OSError:
+        raise ValueError("no address: " + address)
+
+
+def from_json(line):
+    row = json.loads(line.decode())
+    if re.search(rb"\\u[dD][89a-fA-F]", line):
+        # Half of a character cannot be saved.
+        json.dumps(row, ensure_ascii=False).encode()
+    return row
+
+
+def is_host(address):
+    return not ipaddress.ip_address(address).is_multicast and address != "255.255.255.255"
+
+
+class Tail:
+    """The lines of a log that Zeek still writes to, and of the next one when it starts that."""
+
+    LONGEST = 1 << 23  # bytes: no line is longer than that, see parts.zeek
+
+    def __init__(self, path):
+        self.path = path
+        self.file = None
+        # Where the lines end that are dealt with, and the last one of them.
+        self.at, self.last = 0, b""
+        self.columns = None  # where the fields are, if the log is not JSON
+
+    def lines(self):
+        """All lines since the last time."""
+        while self.file or self.open(self.path):
+            if self.overwritten():
+                self.at, self.last = 0, b""
+            # Whether there is a new file has to be known before reading what is left of the old one.
+            moved = self.moved()
+            at = self.file.seek(self.at)
+            while True:
+                line = self.file.readline(self.LONGEST)
+                at += len(line)
+                # A log that logrotate truncates begins with as many zeros as it had bytes before.
+                text = line.lstrip(b"\0")
+                if not line.endswith(b"\n"):
+                    if len(line) < self.LONGEST:
+                        # Zeek is not finished with it.
+                        break
+                    if len(text) < len(line):
+                        at = self.file.seek(at - len(text))
+                        continue
+                yield text
+                # It only comes back here when the line is dealt with.
+                self.at, self.last = at, text
+            if not moved:
+                return
+            self.close()
+
+    def open(self, path):
+        try:
+            self.file = open(path, "rb")
+        except FileNotFoundError:
+            return False
+        return True
+
+    def close(self):
+        if self.file:
+            self.file.close()
+        self.file, self.at, self.last = None, 0, b""
+
+    def moved(self):
+        """Whether the log is another file by now, or gone."""
+        try:
+            return not os.path.samestat(os.stat(self.path), os.fstat(self.file.fileno()))
+        except FileNotFoundError:
+            return True
+
+    def overwritten(self):
+        """Whether Zeek started the same file anew, which it does with a log from before a crash."""
+        return os.pread(self.file.fileno(), len(self.last), self.at - len(self.last)) != self.last
+
+    def where(self):
+        """What it takes for the next start of the program to go on from here."""
+        was = os.fstat(self.file.fileno()).st_ino if self.file else 0
+        return was, self.at, self.last, json.dumps(self.columns)
+
+    def go_on(self, was, at, last, columns):
+        """Finds the log again, even if it was rotated since then."""
+        self.columns = json.loads(columns)
+        if not last:
+            return
+        folder = os.path.dirname(self.path)
+        renamed = [x.path for x in os.scandir(folder) if x.inode() == was] if os.path.isdir(folder) else []
+        for path in [self.path] + renamed:
+            try:
+                if not self.open(path):
+                    continue
+            except OSError:
+                # That turns up again when it is to be read.
+                continue
+            self.at, self.last = at, last
+            if not self.overwritten():
+                return
+            self.close()
+
+
+# What Python says to a line that is damaged, or something else.
+BAD_LINE = ArithmeticError, AttributeError, LookupError, RecursionError, TypeError, ValueError
+
+
+class Logs:
+    """The logs of several processes as one. There can be new ones at any time."""
+
+    def __init__(self, patterns):
+        self.patterns = patterns
+        self.tails = {}
+
+    def rows(self, now):
+        """What was added since the last time, in the order of the time in it: that time, the path
+        of the log, when it was last written to, and the row."""
+        found = set()
+        for pattern in self.patterns:
+            paths = glob.glob(pattern)
+            if not paths:
+                warn("there is no %s yet" % pattern)
+            # The same log can have several names.
+            found.update(map(os.path.realpath, paths))
+        for path in found:
+            self.tails.setdefault(path, Tail(path))
+        logs = [self.read_all(tail, now) for _, tail in sorted(self.tails.items())]
+        yield from heapq.merge(*logs, key=lambda x: x[0])
+        for path in set(self.tails) - found:
+            self.tails.pop(path).close()
+
+    def read_all(self, tail, now):
+        heard = 0
+        try:
+            for line in tail.lines():
+                heard = heard or min(now, os.fstat(tail.file.fileno()).st_mtime)
+                try:
+                    found = self.read(tail, line)
+                except BAD_LINE as e:
+                    warn("%s has lines that cannot be read: %s" % (tail.path, repr(e)[:200]), (tail.path, type(e)))
+                    continue
+                if not found:
+                    continue
+                at, order, row = found
+                if at < now + AHEAD:
+                    yield order, tail.path, heard, row
+                else:
+                    # It must not make everything else look old.
+                    warn("%s has lines from the future. They are left out." % tail.path)
+        except OSError as e:
+            warn("cannot read %s: %s" % (tail.path, e.strerror))
+
+
+class Parts(Logs):
+    """netbase_parts.log"""
+
+    def read(self, tail, line):
+        return self.parse(from_json(line))
+
+    @staticmethod
+    def parse(row):
+        """The time of a row, the end of its interval, and the row, to which this adds what it says about
+        the host."""
+        length = row["obs_interval"]
+        if not isinstance(row["peer"], str) or not 1 <= length <= 86400:
+            raise ValueError("no peer or no interval")
+        if is_done(row):
+            # This comes after all rows of the interval.
+            return row["done_until"], row["done_until"] + 0.001, row
+        check_address(row["address"])
+        row["observation"] = Observation(row)
+        return row["starttime"], row["starttime"] // length * length + length, row
+
+
+class Connections(Logs):
+    """The connections in conn.log that have to do with internal hosts, whether the log is JSON or not."""
+
+    FIELDS = (
+        "ts", "duration", "id.orig_h", "id.orig_p", "id.resp_h", "id.resp_p", "proto", "service",
+        "conn_state", "history", "orig_pkts", "local_orig", "local_resp", "uid",
+    )  # fmt: skip
+    # What conn_state is if both sides took part. For UDP, that is only SF.
+    ESTABLISHED = {"SF", "S1", "S2", "S3", "RSTO", "RSTR"}
+    LOCAL = {"T": True, "True": True, "F": False, "False": False}
+
+    def read(self, tail, line):
+        if line.startswith(b"{"):
+            row = from_json(line)
+            values = [row.get(field) for field in self.FIELDS]
+            values = ["-" if value is None else str(value) for value in values]
+        else:
+            values = line.decode().rstrip("\n").split("\t")
+            if line.startswith(b"#"):
+                if values[0] == "#fields":
+                    tail.columns = [values.index(field) - 1 if field in values else None for field in self.FIELDS]
+                return None
+            if not tail.columns:
+                raise ValueError("no #fields before them")
+            values = ["-" if i is None else values[i] for i in tail.columns]
+        start, length, source, source_port, server, port, protocol, service, state, history, packets, *local, uid = values
+        if "-" in (start, source, source_port, server, port, protocol, *local):
+            raise ValueError("no addresses and ports, or not whether they are local")
+        check_address(source)
+        check_address(server)
+        for text in port, source_port:
+            if not text.isdigit() or int(text) > 65535:
+                raise ValueError("no port: " + text)
+        if state == "-":
+            warn("%s has no conn_state. Without it, there are no Notices about new ports." % tail.path)
+        from_inside, to_inside = (self.LOCAL[x] for x in local)
+        if protocol not in ("tcp", "udp") or not (from_inside or to_inside):
+            return None
+        if history.startswith("Hs^"):
+            # Zeek got the SYN-ACK before the SYN, and has put that right.
+            history = "Sh" + history[3:]
+        before = history.rpartition("^")[0]
+        if before:
+            # The DNS analyzer exchanges the two sides if the first message is an answer. Until then, they were right,
+            # unless somebody asked the whole network. Such answers go from and to the same port.
+            if source_port == port and from_inside and to_inside:
+                return None
+            history = before
+            source, source_port, server, port = server, port, source, source_port
+            from_inside, to_inside = to_inside, from_inside
+            if protocol == "udp" and packets != "-":
+                # The packet at which that happens counts for the wrong side, and looks like its answer.
+                state = "SF" if int(packets) > 1 else "S0"
+        # Whether the source sent the first packet. With TCP, that has to be a SYN, because Zeek only sees the middle of
+        # a connection that was quiet for five minutes. With UDP, there is a "^" if its port is not that of a server.
+        begins = history == "-" or ("S" in history if protocol == "tcp" else not history.startswith("^"))
+        if not begins and protocol == "udp" and to_inside and not before and service not in ("dns", "ntp"):
+            # The host sent it, from the port of a server. So it is the client, unless this is a late answer.
+            begins = None
+            source, source_port, server, port = server, port, source, source_port
+            from_inside, to_inside = to_inside, from_inside
+        if begins is False:
+            # Either side can be the client. Anybody can send a host a packet that it refuses, or that one of its
+            # services answers.
+            if to_inside:
+                if from_inside:
+                    return None
+                history = history.swapcase()
+                source, source_port, server, port = server, port, source, source_port
+                from_inside, to_inside = True, False
+            if {*"ADF"}.isdisjoint(history):
+                return None
+        established = state == "SF" if protocol == "udp" else begins and state in self.ESTABLISHED
+        start = seconds(start)
+        # It is logged when it is over.
+        end = start + (float(length) if length != "-" else 0)
+        if not end >= 0:
+            raise ValueError("no time")
+        return end, end, (start, source, source_port, (server, port, protocol), uid, service, from_inside, to_inside, established, begins)
+
+
+def seconds(text):
+    """A time in any of the formats that LogAscii::json_timestamps can be set to."""
+    try:
+        at = float(text)
+        return at / 1000 if at > 1e11 else at
+    except ValueError:
+        whole, _, rest = text.rstrip("Z").partition(".")
+        return calendar.timegm(time.strptime(whole, "%Y-%m-%dT%H:%M:%S")) + float("0." + rest)
+
+
+class State:
+    """Keeps what was learned in an SQLite database, for the next start."""
+
+    VERSION = 8  # to be changed with the tables or Connections.FIELDS, or with what they mean
+    TABLES = {
+        "about": "key PRIMARY KEY, value",
+        "logs": "kind, path, inode, at, last, columns, PRIMARY KEY (kind, path)",
+        "writers": "path, peer, done, heard, PRIMARY KEY (path, peer)",
+        "open": "start, length, address, part, PRIMARY KEY (start, length, address)",
+        "hosts": "address PRIMARY KEY, labels, seen, day, days, n",
+        "usual": "address, field, mean, drift, xx, xy, deviations, highest, deviation, value, PRIMARY KEY (address, field)",
+        "labels": "labels, field, mean, highest, PRIMARY KEY (labels, field)",
+        "scores": "field, day, address, score, PRIMARY KEY (field, day, address)",
+        "contacts": "source, server, times, recent, last, counted, uid, found, heard, points, floor, regular, PRIMARY KEY (source, server)",
+        "known": "source, server, last, PRIMARY KEY (source, server)",
+        "told": "source PRIMARY KEY, last",
+        "seen": "name PRIMARY KEY, data",
+        "habits": "log PRIMARY KEY, now, day, since, days",
+        "users": "log, host, since, last, opens, used, recent, asked, PRIMARY KEY (log, host)",
+        "first": "log, host, source, kind, at, until, before, span, found",
+        "written": "what PRIMARY KEY",
+    }
+
+    def __init__(self, path):
+        self.path = path
+        version = self.open()
+        if 0 < version < self.VERSION:
+            self.set_aside(version)
+            version = self.open()
+        if not version:
+            for name, columns in self.TABLES.items():
+                self.db.execute("CREATE TABLE %s (%s)" % (name, columns))
+            self.db.execute("PRAGMA user_version = %d" % self.VERSION)
+        self.db.execute("COMMIT")
+
+        # What was written since the last time that all this was saved. After a crash, it has to be
+        # learned again, but not written again.
+        self.before = {what for what, in self.rows("written")}
+
+    def open(self):
+        """The version of what is there, or 0 if there is nothing yet. Begins a transaction."""
+        self.db = sqlite3.connect(self.path, isolation_level=None)
+        # A second program must not use it at the same time.
+        self.db.execute("PRAGMA locking_mode = EXCLUSIVE")
+        self.db.execute("BEGIN IMMEDIATE")
+        version = self.db.execute("PRAGMA user_version").fetchone()[0]
+        tables = {name for name, in self.db.execute("SELECT name FROM sqlite_master")}
+        if tables and not tables.issuperset(["about", "logs", "seen"]):
+            raise sqlite3.DatabaseError("it is the database of another program")
+        if version > self.VERSION:
+            raise sqlite3.DatabaseError("it is from a later version of the program")
+        return version
+
+    def set_aside(self, version):
+        """Keeps what an earlier version learned, for those who go back to it. If the program only
+        refused it, nothing would be detected until somebody looks why."""
+        self.db.close()
+        path = "%s.v%d" % (self.path, version)
+        while os.path.exists(path):
+            path += "+"
+        os.rename(self.path, path)
+        warn("%s is from an earlier version of the program. It is now %s, and learning starts over." % (self.path, path))
+
+    def rows(self, table):
+        return self.db.execute("SELECT * FROM " + table)
+
+    def is_new(self, what):
+        """Whether this was not written before a crash."""
+        return what not in self.before
+
+    def written(self, what):
+        """Remembers at once that this is written."""
+        try:
+            self.db.execute("INSERT OR IGNORE INTO written VALUES (?)", (what,))
+        except sqlite3.Error as e:
+            warn("cannot write to %s: %s" % (self.path, e))
+
+    def load(self, x):
+        """Everything that a Run has to know."""
+        volumes, limits, beacons, merger, notices = x.volumes, x.limits, x.beacons, x.merger, x.notices
+        about = dict(self.rows("about"))
+        if not about:
+            return
+        for logs, kind in (x.parts, "parts"), (x.connections, "conn"):
+            for _, path, *where in self.db.execute("SELECT * FROM logs WHERE kind = ?", (kind,)):
+                logs.tails[path] = Tail(path)
+                logs.tails[path].go_on(*where)
+        for path, peer, done, heard in self.rows("writers"):
+            merger.writers[path, peer] = done, heard
+        for start, length, address, part in self.rows("open"):
+            host = merger.open.setdefault((start, length), {})[address] = Observation(json.loads(part), math.inf)
+            merger.waiting += host.size()
+        merger.length = volumes.length = about["length"]
+        volumes.day, volumes.days, volumes.until = about["day"], about["days"], about["until"]
+        for address, labels, seen, day, days, n in self.rows("hosts"):
+            host = volumes.hosts[address] = Host(day)
+            host.group, host.seen, host.days, host.n = labels, seen, days, floats(n)
+        for address, field, mean, drift, xx, xy, deviations, values, deviation, value in self.rows("usual"):
+            if field in FIELDS:
+                usual = volumes.hosts[address].usual[field] = Usual()
+                usual.mean, usual.deviations, usual.values = floats(mean), floats(deviations), floats(values)
+                usual.drift, usual.xx, usual.xy, usual.deviation, usual.value = drift, xx, xy, deviation, value
+        for labels, field, mean, highest in self.rows("labels"):
+            volumes.groups[labels, field] = floats(mean)
+            volumes.group_highest[labels, field] = highest
+        for name, day, address, score in self.rows("scores"):
+            if name in limits.scores:
+                limits.scores[name].setdefault(day, {})[address] = score
+        limits.today.update((name, day) for name, day in json.loads(about["limits"]).items() if name in limits.today)
+        limits.set()
+        for source, server, times, recent, last, counted, uid, found, heard, points, floor, is_regular in self.rows("contacts"):
+            contacts = beacons.series[source, tuple(server.split(" "))] = Contacts(last, floor)
+            contacts.times, contacts.recent = array("d", times), int.from_bytes(recent, "big")
+            contacts.counted, contacts.uid, contacts.found = counted, uid, found and tuple(json.loads(found))
+            contacts.heard, contacts.points, contacts.is_regular = heard, points, bool(is_regular)
+        for source, server, last in self.rows("known"):
+            beacons.known[(source, *server.split(" "))] = last
+        beacons.told = dict(self.rows("told"))
+        beacons.now, beacons.looked = about["now"], about["looked"]
+        beacons.began, beacons.days, beacons.floor = about["began"], about["beacon_days"], about["floor"]
+        notices.summed_up = about["summed_up"]
+        notices.written = {int(day): collections.Counter(n) for day, n in json.loads(about["notices"]).items()}
+        notices.more.update(json.loads(about["more"]))
+        seen = beacons.seen
+        seen.n, seen.began, seen.day, seen.key = about["pairs"], about["pairs_began"], about["pairs_day"], about["key"]
+        tables = {name: bytearray(zlib.decompress(data)) for name, data in self.rows("seen")}
+        seen.pairs = [tables["pairs"], tables["pairs before"]]
+        seen.hosts = [tables["hosts"], tables["hosts before"]]
+        seen.popular = tables["popular"]
+        for log, *when in self.rows("habits"):
+            habits = x.habits[log]
+            habits.now, habits.day, habits.since, habits.days = when
+        days = {}  # every day only once in memory
+        for log, name, since, last, opens, used, recent, asked in self.rows("users"):
+            host = x.habits[log].hosts[name] = Known(name, since, last, bool(opens))
+            for kind, values in json.loads(used).items():
+                host.used[kind] = {sys.intern(value): days.setdefault(day, day) for value, day in values.items()}
+                x.habits[log].users.update((kind, value) for value in host.used[kind])
+            host.recent, host.asked = json.loads(recent), json.loads(asked)
+            x.habits[log].total += len(host.asked) + sum(map(len, host.used.values()))
+        for log, *what, before, span, found in self.rows("first"):
+            news = x.habits[log].news[what[0], what[2]] = News(*what, json.loads(before), span)
+            news.found = json.loads(found)
+            x.habits[log].waiting += len(news.found)
+            heapq.heappush(x.habits[log].queue, (news.until, news.host, news.kind))
+
+    def save(self, x):
+        """Whether it worked."""
+        volumes, limits, beacons, merger, notices, seen = x.volumes, x.limits, x.beacons, x.merger, x.notices, x.beacons.seen
+        tables = {
+            "about": {
+                "length": volumes.length,
+                "day": volumes.day,
+                "days": volumes.days,
+                "until": volumes.until,
+                "limits": json.dumps(limits.today),
+                "now": beacons.now,
+                "looked": beacons.looked,
+                "began": beacons.began,
+                "beacon_days": beacons.days,
+                "floor": beacons.floor,
+                "pairs": seen.n,
+                "pairs_began": seen.began,
+                "pairs_day": seen.day,
+                "key": seen.key,
+                "notices": json.dumps(notices.written),
+                "more": json.dumps(notices.more),
+                "summed_up": notices.summed_up,
+            }.items(),
+            "logs": (
+                (kind, path, *tail.where())
+                for logs, kind in ((x.parts, "parts"), (x.connections, "conn"))
+                for path, tail in logs.tails.items()
+            ),
+            "writers": ((*writer, *when) for writer, when in merger.writers.items()),
+            "open": (
+                (*interval, address, json.dumps(observation.part()))
+                for interval, observations in merger.open.items()
+                for address, observation in observations.items()
+            ),
+            "hosts": ((a, h.group, h.seen, h.day, h.days, h.n.tobytes()) for a, h in volumes.hosts.items()),
+            "usual": (
+                (a, f, u.mean.tobytes(), u.drift, u.xx, u.xy, u.deviations.tobytes(), u.values.tobytes(), u.deviation, u.value)
+                for a, h in volumes.hosts.items()
+                for f, u in h.usual.items()
+            ),
+            "labels": ((*key, g.tobytes(), volumes.group_highest.get(key, 0)) for key, g in volumes.groups.items()),
+            "scores": (
+                (name, day, address, score)
+                for name, days in limits.scores.items()
+                for day, scores in days.items()
+                for address, score in scores.items()
+            ),
+            "contacts": (
+                (source, " ".join(server), c.times.tobytes(), c.recent.to_bytes(c.recent.bit_length() // 8 + 1, "big"))
+                + (c.last, c.counted, c.uid, c.found and json.dumps(c.found), c.heard, c.points, c.floor, c.is_regular)
+                for (source, server), c in beacons.series.items()
+            ),
+            "known": ((key[0], " ".join(key[1:]), at) for key, at in beacons.known.items()),
+            "told": beacons.told.items(),
+            "seen": (
+                (name, zlib.compress(data, 1))
+                for name, data in (
+                    ("pairs", seen.pairs[0]),
+                    ("pairs before", seen.pairs[1]),
+                    ("hosts", seen.hosts[0]),
+                    ("hosts before", seen.hosts[1]),
+                    ("popular", seen.popular),
+                )
+            ),
+            "habits": ((log, habits.now, habits.day, habits.since, habits.days) for log, habits in x.habits.items()),
+            "users": (
+                (log, h.name, h.since, h.last, h.opens, json.dumps(h.used), json.dumps(h.recent), json.dumps(h.asked))
+                for log, habits in x.habits.items()
+                for h in habits.hosts.values()
+            ),
+            "first": (
+                (log, n.host, n.source, n.kind, n.at, n.until, json.dumps(n.before), n.span, json.dumps(n.found))
+                for log, habits in x.habits.items()
+                for n in habits.news.values()
+            ),
+        }
+        try:
+            self.db.execute("BEGIN")
+            self.db.execute("DELETE FROM written")
+            for name, rows in tables.items():
+                self.db.execute("DELETE FROM " + name)
+                columns = self.TABLES[name].split(", PRIMARY KEY (")[0].count(",") + 1
+                self.db.executemany("INSERT INTO %s VALUES (%s)" % (name, ",".join("?" * columns)), rows)
+            self.db.execute("COMMIT")
+        except sqlite3.Error as e:
+            warn("cannot save what was learned to %s: %s" % (self.path, e))
+            if self.db.in_transaction:
+                self.db.execute("ROLLBACK")
+            return False
+        self.before = set()
+        return True
+
+
+def floats(data):
+    return array("f", data)
+
+
+class Output:
+    """A file that gets a line of JSON for every row. If it cannot be written, because the disk is
+    full for example, the rows wait."""
+
+    WAITING = 100 << 20  # bytes; if there is more, the first rows are lost
+    BATCH = 10 << 20  # bytes that are written at once
+
+    def __init__(self, path, state):
+        self.path = path  # None is the standard output
+        self.state = state
+        self.waiting = collections.deque()  # lines, and what is written with them
+        # If it does not work at all, that has to turn up now, and not with the first row.
+        if path:
+            self.append(b"")
+
+    def write(self, rows, what=None):
+        """Writes them, unless they were written before a crash. *what* tells that it is the same, even if
+        it is not said in the same way."""
+        lines, size = [], 0
+        for row in rows:
+            lines.append(json.dumps(row) + "\n")
+            size += len(lines[-1])
+            if size >= self.BATCH:
+                self.write_lines(lines, what)
+                lines, size = [], 0
+        self.write_lines(lines, what)
+
+    def write_lines(self, lines, what):
+        what = zlib.crc32((what or "".join(lines)).encode())
+        if self.state.is_new(what):
+            self.waiting.extend((line, what) for line in lines)
+            if not self.flush():
+                size = sum(len(line) for line, _ in self.waiting)
+                if size > self.WAITING:
+                    warn("%d rows wait for %s. The first ones are lost." % (len(self.waiting), self.path), (self, "lost"))
+                while size > self.WAITING:
+                    size -= len(self.waiting.popleft()[0])
+
+    def flush(self):
+        """Whether nothing has to wait any more."""
+        if not self.waiting:
+            return True
+        lines, written = zip(*self.waiting)
+        if not self.path:
+            sys.stdout.writelines(lines)
+            sys.stdout.flush()
+        else:
+            try:
+                self.append("".join(lines).encode())
+            except OSError as e:
+                warn("cannot write to %s, but keeps trying: %s" % (self.path, e.strerror), self)
+                return False
+            SAID.difference_update([self, (self, "lost")])
+        self.waiting.clear()
+        for what in dict.fromkeys(written):
+            self.state.written(what)
+        return True
+
+    def append(self, data):
+        # Opened anew every time, so that it can be rotated.
+        with open(self.path, "a+b", buffering=0) as f:
+            end = f.seek(0, os.SEEK_END)
+            if end and os.pread(f.fileno(), 1, end - 1) != b"\n":
+                # The program was killed in the middle of a line.
+                data = b"\n" + data
+            try:
+                while data:
+                    data = data[f.write(data):]
+            except OSError:
+                f.truncate(end)
+                raise
+
+
+class Suppressions:
+    """The file with what is not to be reported: what the Notices have in the field sub. It can be for a
+    host or a network only, for a range of ports, and for the ports of some servers:
+
+    ext_asn=15169
+    10.1.2.3|ext_country=IE
+    10.1.0.0/16|int_port=8000-8099/tcp
+    int_port=8443/tcp on 10.1.2.3
+    beacon=192.0.2.0/24:443/tcp"""
+
+    def __init__(self, path):
+        self.path = path
+        self.version = None  # what tells that the file has changed
+        self.entries = {}  # by name: hosts, value and servers. If there are none, it is for all of them.
+        self.cover("", "")
+
+    def cover(self, source, what, server=None):
+        """Whether there is an entry for this."""
+        if not self.path:
+            return False
+        try:
+            now = os.stat(self.path)
+            if self.version != (now.st_ino, now.st_size, now.st_mtime_ns):
+                self.read()
+                self.version = now.st_ino, now.st_size, now.st_mtime_ns
+        except OSError as e:
+            warn("cannot read %s, and goes on with what it had: %s" % (self.path, e.strerror))
+        name, _, text = what.partition("=")
+        entries = self.entries.get(name)
+        if not entries:
+            return False
+        try:
+            value, _ = self.parse(name, text)
+        except BAD_LINE:
+            # Such as an ASN from a damaged line
+            return False
+        source, server = (ipaddress.ip_address(x) if x else None for x in (source, server))
+        return any(
+            (not hosts or source in hosts) and (not servers or server in servers) and (not covered or self.within(value, covered))
+            for hosts, covered, servers in entries
+        )
+
+    @staticmethod
+    def within(value, covered):
+        if isinstance(value, tuple):
+            return covered[0] <= value[0] and value[1] <= covered[1] and covered[2] == value[2]
+        return covered == value
+
+    @staticmethod
+    def parse(name, text):
+        """The value, which is the first and the last port and the protocol if it is about ports, and the
+        servers. Raises one of BAD_LINE if there is no such thing."""
+        if name == "ext_asn":
+            return str(int(re.sub("^AS", "", text))), None
+        if name == "ext_country" and len(text) == 2:
+            return text.upper(), None
+        if name == "software" and text:
+            # Notices have it without its version.
+            return re.sub(r"(?<=.)(_([\d.]+|unkn))+$", "", text), None
+        if name == "unusual" and text in FIELDS:
+            return text, None
+        if name == "beacon":
+            servers, ports = re.fullmatch(r"(\S+?)(?::(\d+(?:-\d+)?/(?:tcp|udp)))?", text).groups()
+        elif name in PORTS:
+            ports, servers = re.fullmatch(r"(\S+)(?: on (\S+))?", text).groups()
+        else:
+            raise ValueError(name)
+        if ports:
+            first, last, protocol = re.fullmatch(r"(\d+)(?:-(\d+))?/(tcp|udp)", ports).groups()
+            first, last = int(first), int(last or first)
+            counts_as_one = name == "int_port" or name == "ext_port" and protocol == "udp"
+            if counts_as_one and first >= EPHEMERAL and (first, last) != (EPHEMERAL, 65535):
+                if protocol == "tcp" or not first <= WIREGUARD <= last:
+                    raise ValueError(text)
+            ports = first, last, protocol
+        return ports, ipaddress.ip_network(servers, strict=False) if servers else None
+
+    def read(self):
+        with open(self.path, errors="replace") as f:
+            lines = [line.strip() for line in f]
+        self.entries = {}
+        for line in lines:
+            if line and not line.startswith("#"):
+                try:
+                    hosts = None
+                    # A Notice can be about several things, or several hosts.
+                    for entry in re.split(r", (?=(?:[^|=,]+\|)?\w+=)", line):
+                        first, name, text = re.fullmatch(r"(?:([^|=]+)\|)?([^=]+)=(.+)", entry).groups()
+                        hosts = ipaddress.ip_network(first, strict=False) if first else hosts
+                        self.entries.setdefault(name, []).append((hosts, *self.parse(name, text)))
+                except BAD_LINE:
+                    warn("%s has entries that mean nothing, such as %s" % (self.path, line[:100]), (self.path, line))
+
+
+class Notices:
+    """Writes Notices like those in Zeek's notice.log."""
+
+    TIMES = 5  # as many as are wanted: there are no more than that a day of a kind
+    SAME = 5  # on a day about the same: when many hosts begin to use it, that is an update, for example
+
+    def __init__(self, path, suppressions, per_day, state):
+        self.output = Output(path, state)
+        self.suppressed = Suppressions(suppressions).cover
+        self.per_day = per_day
+        self.written = {}  # each day: kind of Notice, or what was new: how many
+        self.more = {}  # hosts for which there was no Notice yet: what was unusual
+        self.summed_up = 0  # when they were last summed up
+
+    def today(self, at):
+        """How many there are on the day of this one."""
+        day = day_of(at)
+        if day not in self.written:
+            # What comes late can be from one of the days before.
+            self.written = {d: n for d, n in self.written.items() if abs(day - d) <= 2}
+            self.written[day] = collections.Counter()
+        return self.written[day]
+
+    def is_wanted(self, at, note):
+        """Whether there can be one more Notice of this kind today."""
+        today = self.today(at)
+        today[note] += 1
+        return today[note] <= self.TIMES * self.per_day
+
+    def write(self, at, note, source, message, sub, again=False, **more):
+        """The list *sub* has what it is about, like the entries of the file with the suppressions. *again*
+        says whether there can be more than one about that, at different times."""
+        notice = {"ts": at, "note": "Netbase::" + note, "msg": message, "sub": ", ".join(sub[:SHOWN]), "src": source, **more}
+        notice.update({"peer_descr": "netbase-learn", "actions": ["Notice::ACTION_LOG"], "suppress_for": 0.0})
+        # The order can be another one after a crash.
+        self.output.write([notice], " ".join([note, source, str(at if again else ""), *sorted(sub)]))
+
+    def unusual(self, interval, judgements):
+        """One Notice for each host."""
+        hosts = collections.OrderedDict()
+        for j in judgements:
+            hosts.setdefault(j.address, []).append(j)
+        start, length = interval
+        for i, (address, found) in enumerate(hosts.items()):
+            if i >= self.per_day or not self.is_wanted(start, "Unusual_Activity"):
+                others = self.more.setdefault(address, [])
+                others += [j.field for j in found if j.field not in others]
+                continue
+            message = "%s, in %g minutes: %s" % (address, length / 60, "; ".join(map(str, found)))
+            self.write(start, "Unusual_Activity", address, message, ["unusual=" + j.field for j in found], again=True)
+        if self.more and not -86400 < start - self.summed_up < 3600:
+            self.others(start)
+
+    def others(self, at):
+        """One Notice about all hosts that did something unusual, but have none."""
+        hosts, sub = [], []
+        for host, fields in self.more.items():
+            # By now, some of that can be in the suppressions.
+            what = ["unusual=" + field for field in fields if not self.suppressed(host, "unusual=" + field)]
+            if what:
+                hosts.append(host)
+                sub.append("%s|%s" % (host, ", ".join(what)))
+        self.more = {}
+        if hosts:
+            what = "did something unusual."
+            if len(hosts) > SHOWN:
+                what += " Only the first %d are listed." % SHOWN
+            self.sum_up(at, "Unusual_Activity", what, hosts, sub)
+            self.summed_up = at
+
+    def first(self, news, habits, is_last):
+        """One Notice for all ports, for example, that are new to a host."""
+        note, what = KINDS[news.kind]
+        if not self.is_wanted(news.at, note):
+            return
+        value, shown, server, uid = news.found[0]
+        others = max(0, habits.users[news.kind, value] - 1)
+        message = "%s %s%s" % (news.source, what, shown)
+        if server:
+            message += " on %s" % server[0]
+        if len(news.found) > 1:
+            message += ", and %d more" % (len(news.found) - 1)
+        message += ". %s of %d other hosts %s it." % (others or "None", len(habits.hosts) - 1, "use" if others > 1 else "uses")
+        if news.before and news.span >= 2 * 86400:
+            others = "other new ones on %d of the last %d days" % (len(news.before), math.ceil(news.span / 86400))
+        else:
+            others = "%s in the last %s" % ("other new ones" if news.before else "no other new one", duration(news.span))
+        message += " This host had %s." % others
+        if self.today(news.at)[note] == self.TIMES * self.per_day:
+            message += " There will be no more Notices of this kind today."
+        elif is_last:
+            message += " There will be no more Notices about this today."
+        more = {"dst": server[0], "p": int(server[1]), "proto": server[2], "uid": uid} if server else {}
+        self.write(news.at, note, news.source, message, ["%s=%s" % (news.kind, x[0]) for x in news.found], **more)
+
+    def beacons(self, beacons, news, since):
+        """One Notice for all servers that a host has begun to contact regularly. If there were too many of
+        these on a day, one an hour for several hosts. *since* says how long a host is known. Those that are
+        known for longest come first, because made-up addresses are new. Returns how many hosts have to wait."""
+        at, seen, servers, listed, waiting = beacons.now, beacons.seen, set(), {}, 0
+
+        def left(source):
+            # Now, another host may stand for all that contact one of these servers.
+            return [x for x in news[source] if not beacons.is_common(x[0]) and x not in listed.get(source, ())]
+
+        for source in sorted(news, key=since):
+            found = left(source)
+            if not found:
+                continue
+            if self.is_wanted(at, "Beacon"):
+                self.beacon(at, source, found, seen)
+                beacons.reported(source, found[:SHOWN])
+            elif len(listed) < SHOWN:
+                servers.update(x[0] for x in found)
+                listed[source] = found[:1]
+                beacons.reported(source, found[:1])
+            else:
+                waiting += 1
+        if listed:
+            # If these are only a few hosts, there is room for more about them.
+            more = SHOWN // len(listed) - 1
+            for source in listed:
+                found = left(source)[:more]
+                listed[source] += found
+                beacons.reported(source, found)
+            shown = [(source, x[0]) for source, found in listed.items() for x in found]
+            what = "began to contact %d external %s regularly." % (len(servers), "server" if len(servers) == 1 else "servers")
+            if servers > {server for _, server in shown}:
+                what += " Servers that are not in this list follow later."
+            if any(seen.is_popular(server) for _, server in shown):
+                what += " There will be no more Notices about servers in this list that many hosts contact."
+            if waiting:
+                what += " %d other %s later." % (waiting, "host follows" if waiting == 1 else "hosts follow")
+            sub = ["%s|beacon=%s:%s/%s" % (source, *server) for source, server in shown]
+            self.sum_up(at, "Beacon", what, list(listed), sub)
+        return waiting
+
+    def suppressed_beacon(self, source, server):
+        """Whether that is in the suppressions."""
+        return self.suppressed(source, "beacon=%s:%s/%s" % server, server[0])
+
+    def sum_up(self, at, note, what, hosts, sub):
+        """One Notice about several hosts."""
+        message = "%d more %s %s" % (len(hosts), "host" if len(hosts) == 1 else "hosts", what)
+        self.write(at, note, hosts[0], message, sub, again=True)
+
+    def beacon(self, at, source, found, seen):
+        server, uid, gap, spread, lasted, each = found[0]
+        address, port, protocol = server
+        message = "%s contacts %s port %s/%s " % (source, address, port, protocol)
+        if gap:
+            message += "every %s%s, for %.1f hours so far. Half of the gaps are within %.0f %% of that." % (
+                duration(gap), ", %d times each" % each if each > 1 else "", lasted / 3600, max(1, 100 * spread)
+            )
+        else:
+            message += "all the time, in %.1f of the last 4 hours." % (lasted / 3600)
+        others = max(0, seen.sources(server) - 1)
+        if others == 1:
+            message += " 1 other host contacts it."
+        else:
+            message += " %s%s other hosts contact it." % ("At least " if others >= seen.MOST - 1 else "", others or "No")
+        if len(found) > 1:
+            message += " This host does the same with %d more." % (len(found) - 1)
+        if len(found) > SHOWN:
+            message += " Servers that are not in this list follow later."
+        if any(seen.is_popular(x[0]) for x in found[:SHOWN]):
+            which = "this server" if len(found) == 1 else "those that many hosts contact"
+            message += " There will be no more Notices about %s." % which
+        sub = ["beacon=%s:%s/%s" % x[0] for x in found]
+        self.write(at, "Beacon", source, message, sub, dst=address, p=int(port), proto=protocol, uid=uid)
+
+
+def duration(s):
+    if s >= 2 * 86400:
+        return "%.2g days" % (s / 86400)
+    return "%.0f s" % s if s < 600 else "%.0f minutes" % (s / 60) if s < 7200 else "%.1f hours" % (s / 3600)
+
+
+class Run:
+    """What "netbase-learn run" does, and everything that it has to know."""
+
+    LONGEST = 200  # characters of the name of software
+    # So much can wait for a process that is behind: this many intervals with all hosts that there is room for,
+    # and bytes for each of these hosts.
+    INTERVALS, ROW = 10, 5000
+
+    def __init__(self, args):
+        self.args = args
+        self.state = State(args.state)
+        self.parts, self.connections = Parts(args.parts), Connections(args.conn)
+        self.merger = Merger(self.INTERVALS * args.max_hosts * self.ROW)
+        self.volumes, self.limits, self.beacons = Volumes(max_hosts=args.max_hosts), Limits(args.notices_per_day), Beacons(args.max_pairs)
+        self.notices = Notices(args.notices, args.suppressions, args.notices_per_day, self.state)
+        # What parts has, such as new countries, comes in bursts. New ports are more urgent.
+        self.habits = {log: Habits(wait, args.max_hosts, self.notices.suppressed) for log, wait in (("parts", 3600), ("conn", 300))}
+        self.rows = Output(args.rows, self.state) if args.rows else None
+        self.outputs = [output for output in (self.rows, self.notices.output) if output]
+        self.state.load(self)
+        self.stop = math.inf  # when it has to be done with reading
+
+    def learn(self, complete):
+        """The intervals that are complete."""
+        volumes = self.volumes
+        # In the first days, almost everything is new.
+        skipped = min(WEEK, self.args.learn_days)
+        for interval, observations in complete:
+            rows = {address: observations[address].fields() for address in sorted(observations)}
+            if self.rows:
+                self.rows.write({"address": address, **row} for address, row in rows.items())
+            found = [j for j in volumes.judge(interval, rows) if not self.notices.suppressed(j.address, "unusual=" + j.field)]
+            if volumes.days >= skipped:
+                self.limits.begin(FIELDS, volumes.days - skipped + 1)
+                found = self.limits.reached(found)
+                volumes.reported(found)
+                if volumes.days >= self.args.learn_days:
+                    self.notices.unusual(interval, found)
+            habits = self.habits["parts"]
+            if habits.begin(interval[0]):
+                for address, row in rows.items():
+                    self.tell("parts")
+                    opens = row.get("out_orig_conns") or row.get("int_orig_conns")
+                    # Servers have software, too.
+                    host = habits.meet(address, opens) if opens or "software" in row else None
+                    for name, kind in SETS.items() if host else ():
+                        for shown in sorted(observations[address].values.get(name, ())):
+                            if kind == "software":
+                                # This comes from the traffic. It must not look like several suppressions.
+                                shown = "".join(c if c.isprintable() and c != "," else "?" for c in shown[: self.LONGEST])
+                            # Without its version, because every host gets a new one now and then.
+                            value = shown.rpartition("_")[0] if kind == "software" else shown
+                            habits.add(interval[0], host, kind, address, value, shown)
+
+    def connect(self, end, start, source, source_port, server, uid, service, from_inside, to_inside, established, begins=True):
+        """A connection from or to an internal host. *begins* is whether that sent the first packet, or None if the
+        packet can also be the late answer of a server."""
+        habits = self.habits["conn"]
+        if not habits.begin(end):
+            warn_of_old("Connections", end)
+            return
+        self.tell("conn")
+        address, port, protocol = server
+        if protocol == "udp" and begins is not False:
+            # If others contacted the host on that port, this looks like the late answer of a server.
+            host = habits.hosts.get(host_of(source))
+            if host and source_port in host.asked:
+                if begins is None:
+                    return
+                established = False
+        # DNS and NTP are regular by nature.
+        if not to_inside and service not in ("dns", "ntp"):
+            self.beacons.add(end, start, source, server, uid, begins is not False)
+        if not established:
+            return
+        if begins is False:
+            # It answers the first packet, which was from the other side.
+            address, port, from_inside, to_inside = source, source_port, False, True
+        if to_inside:
+            host = habits.meet(address, opens=False)
+            if host and protocol == "udp" and int(port) < EPHEMERAL:
+                habits.remember("asked", host.asked, port)
+        if from_inside:
+            value = shown = port + "/" + protocol
+            if int(port) >= EPHEMERAL:
+                if protocol == "udp" and int(port) != WIREGUARD:
+                    # Calls and peer-to-peer networks use another one of these for each peer.
+                    value = shown = "%d-65535/udp" % EPHEMERAL
+                elif protocol == "tcp" and to_inside:
+                    # Windows gives other ones to its services whenever it starts. The server says more.
+                    value = "%d-65535/tcp on %s" % (EPHEMERAL, address)
+            host = habits.meet(source)
+            if host:
+                habits.add(end, host, "int_port" if to_inside else "ext_port", source, value, shown, server, uid)
+
+    def tell(self, log, now=None):
+        """What hosts used for the first time."""
+        habits, skipped = self.habits[log], min(WEEK, self.args.learn_days)
+        for news in habits.due(now):
+            score = habits.score(news)
+            today, what = self.notices.today(news.at), "%s=%s" % (news.kind, news.found[0][0])
+            if habits.days < skipped or score <= RARE or today[what] >= Notices.SAME:
+                continue
+            self.limits.begin(PORTS if log == "conn" else SETS.values(), habits.days - skipped + 1)
+            each = "%s %d" % (news.host, news.at)  # a host can have several Notices a day
+            if self.limits.exceeds(news.kind, each, score - habits.highest()):
+                today[what] += 1
+                if habits.days >= self.args.learn_days:
+                    self.notices.first(news, habits, today[what] == Notices.SAME)
+
+    def look(self):
+        """For beacons, once an hour. Returns how many hosts have to wait for the next time."""
+        hosts = self.habits["conn"].hosts
+
+        def since(source):
+            host = hosts.get(host_of(source))
+            return host.since if host else math.inf
+
+        news = self.beacons.look(self.beacons.days <= self.args.learn_days, self.notices.suppressed_beacon)
+        return self.notices.beacons(self.beacons, news, since)
+
+    def read(self, now):
+        """What is new in the logs."""
+        volumes, beacons, habits = self.volumes, self.beacons, self.habits.values()
+        if max(volumes.until, beacons.now, *(x.now for x in habits)) > now + 86400:
+            warn("The clock was wrong when the last logs were written.")
+            self.merger = Merger(self.merger.room)
+            for x in (volumes, beacons, *habits):
+                x.set_back(now)
+        for _, path, heard, row in self.parts.rows(now):
+            if time.monotonic() > self.stop:
+                return
+            self.merger.add(path, row, heard)
+            if is_done(row) or self.merger.waiting > self.merger.room:
+                self.learn(self.merger.complete())
+        self.learn(self.merger.complete(now))
+        for end, _, _, connection in self.connections.rows(now):
+            if time.monotonic() > self.stop:
+                return
+            self.connect(end, *connection)
+            if beacons.now // 3600 > beacons.looked // 3600:
+                self.look()
+
+    def save(self):
+        """Whether it worked. As long as something is not written yet, the next start has to begin
+        with what there was before that."""
+        return all([output.flush() for output in self.outputs]) and self.state.save(self)
+
+    def __call__(self):
+        def stop(*_):
+            # What Zeek wrote at its end is gone when it starts again. But there can be a lot of old logs, too.
+            self.stop = min(self.stop, time.monotonic() + 10)
+
+        for number in signal.SIGTERM, signal.SIGINT:
+            signal.signal(number, stop)
+        if self.args.once:
+            self.read(time.time())
+            if self.args.state == ":memory:":
+                # There is no next time.
+                self.learn(self.merger.take(math.inf))
+                self.notices.others(self.volumes.until)
+                self.look()
+                while self.beacons.told:
+                    # What would be due a day later
+                    self.beacons.told.clear()
+                    self.look()
+                for log in self.habits:
+                    self.tell(log, math.inf)
+                days = max(x.days for x in (self.volumes, *self.habits.values()))
+                if days < self.args.learn_days:
+                    warn("The first Notices come after %d days (--learn-days). These logs have %d." % (self.args.learn_days, days + 1))
+        save_at = time.monotonic() + 3600
+        while not self.args.once:
+            last = self.stop < math.inf
+            self.read(time.time())
+            if last:
+                break
+            if time.monotonic() > save_at:
+                # If it does not work, soon again.
+                save_at = time.monotonic() + (3600 if self.save() else 600)
+            # A new Zeek process starts the logs over, half a second after the old one has ended.
+            time.sleep(0.25)
+        if not self.save():
+            sys.exit(1)
+
+
+def command_run(args):
+    try:
+        run = Run(args)
+    except sqlite3.Error as e:
+        sys.exit("netbase-learn: cannot use %s: %s" % (args.state, e))
+    except OSError as e:
+        sys.exit("netbase-learn: %s" % e)
+    run()
+
+
+SAID = set()
+
+
+def warn(text, key=None):
+    """Says everything once."""
+    key = key or text
+    if key not in SAID:
+        SAID.add(key)
+        print("netbase-learn: " + text, file=sys.stderr, flush=True)
+
+
+def warn_of_old(what, at):
+    date = time.strftime("%Y-%m-%d", time.localtime(at))
+    warn("%s from %s are ignored, because others are more than a day ahead." % (what, date), what)
+
+
+def forest():
+    """Predicts the next value with an Adaptive Random Forest for each field."""
+    from river import forest
+
+    forests = {field: forest.ARFRegressor(seed=1) for field in FIELDS}
+    last = {}
+
+    def predict(address, field, slot, y, base, drift, trust):
+        before = last.get((address, field), (0.0, 0.0, 0.0))
+        if not y and not base and not any(before):
+            return 0.0
+        last[address, field] = y, *before[:2]
+        hour = slot % 24 / 24 * 2 * math.pi
+        x = dict(enumerate((base, drift, trust, *before, math.sin(hour), math.cos(hour), slot // 24)))
+        expected = forests[field].predict_one(x)
+        forests[field].learn_one(x, y)
+        return expected
+
+    return predict
+
+
+MODELS = {
+    "usual": lambda: None,  # what "run" does
+    "none": lambda: lambda *_: 0.0,
+    "arf": forest,
+}
+
+
+def command_compare(args):
+    """Replays the rows with each model, and works out what hosts would have had to do to be reported."""
+    takes, a_day = {}, {}
+    skipped = min(WEEK, args.learn_days)
+    for model in args.model:
+        # The others are for new things.
+        volumes, limits = Volumes(MODELS[model]()), Limits(args.notices_per_day * len(FIELDS) / len({**FIELDS, **KINDS}))
+        chance = random.Random(1)
+        takes[model] = {field: [] for field in FIELDS}
+        notices = collections.Counter()
+        for interval, rows in intervals_in(args.files, args.interval):
+            anyone = {chance.choice(list(volumes.hosts))} if volumes.hosts else ()
+            found = list(volumes.judge(interval, rows, anyone))
+            if volumes.days < skipped:
+                continue
+            limits.begin(FIELDS, volumes.days - skipped + 1)
+            limit = {field: limits.now(field) for field in FIELDS}
+            reported = limits.reached(found)
+            volumes.reported(reported)
+            if volumes.days >= args.learn_days:
+                notices[volumes.day] += len({j.address for j in reported})
+                for j in found:
+                    if j.address in anyone:
+                        takes[model][j.field].append(j.takes(limit[j.field]))
+        a_day[model] = sum(min(n, Notices.TIMES * args.notices_per_day) for n in notices.values()) / max(1, len(notices))
+
+    print("What it takes in one interval to be reported, in half of all cases / in nine of ten:")
+    print(" " * 26 + "".join("%22s" % model for model in args.model))
+    for field in FIELDS:
+        row = []
+        for model in args.model:
+            values = sorted(takes[model][field])
+            if "bytes" not in field:
+                # The least whole number that is above the limit
+                values = [math.floor(round(value, 6)) + 1 for value in values]
+            row.append(" / ".join(amount(field, values[int(q * len(values))]) for q in (0.5, 0.9)) if values else "-")
+        print("%-26s" % field + "".join("%22s" % x for x in row))
+    print("%-26s" % "Notices a day" + "".join("%22.1f" % a_day[model] for model in args.model))
+
+
+def intervals_in(paths, length):
+    """The rows of each interval, by address."""
+    current, rows = None, {}
+    for path in paths:
+        for start, address, row in rows_in(path, lambda row: (row["starttime"] // length * length, row["address"], row)):
+            if start != current:
+                if rows:
+                    yield (current, length), rows
+                current, rows = start, {}
+            rows[address] = row
+    if rows:
+        yield (current, length), rows
+
+
+def rows_in(path, parse):
+    """What *parse* makes of the rows of a log that is finished."""
+    try:
+        f = gzip.open(path) if path.endswith(".gz") else open(path, "rb")
+    except OSError as e:
+        sys.exit("netbase-learn: %s" % e)
+    with f:
+        for line in f:
+            try:
+                found = parse(from_json(line))
+            except BAD_LINE as e:
+                warn("%s has lines that cannot be read: %s" % (path, repr(e)[:200]), path)
+                continue
+            yield found
+
+
+def command_merge(args):
+    """The logs are read at the same time, so that only the last intervals are in memory."""
+    merger = Merger()
+
+    def write(until):
+        for _, observations in merger.take(until):
+            for address in sorted(observations):
+                print(json.dumps({"address": address, **observations[address].fields()}))
+
+    until = 0
+    for _, at, row in heapq.merge(*(rows_in(path, Parts.parse) for path in args.files), key=lambda x: x[1]):
+        if not is_done(row):
+            merger.add("", row, 0)
+        if at > until:
+            until = at
+            write(until - Merger.BEHIND * merger.length)
+    write(math.inf)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", metavar="COMMAND")
+    commands.required = True
+
+    run = commands.add_parser("run", help="follow the logs of all Zeek processes, and report what is unusual")
+    logs = "of every process. Can be given several times, and be a pattern that rotated logs do not match"
+    run.add_argument("--parts", metavar="FILE", action="append", default=[], help="netbase_parts.log " + logs)
+    run.add_argument("--conn", metavar="FILE", action="append", default=[], help="conn.log " + logs)
+    run.add_argument("--state", metavar="FILE", default=":memory:", help="where to keep what was learned (default: nowhere, it starts over every time)")
+    run.add_argument("--notices", metavar="FILE", help="the notice.log to write (default: standard output)")
+    run.add_argument("--rows", metavar="FILE", help="the netbase.log to write, with one row for each host and interval")
+    run.add_argument("--suppressions", metavar="FILE", help="what is not to be reported: what the Notices have in the field sub")
+    run.add_argument("--max-hosts", metavar="N", type=int, default=20000, help="how many hosts to learn (default: 20000)")
+    run.add_argument("--max-pairs", metavar="N", type=int, default=500000, help="how many pairs of a host and a server to watch for beacons (default: 500000)")
+    run.add_argument("--once", action="store_true", help="stop at the end of the logs. With --state, the next start goes on from there")
+
+    compare = commands.add_parser("compare", help="find out how well it does on your network")
+    compare.add_argument("files", nargs="+", metavar="FILE", help='what "run --rows" wrote, in order')
+    compare.add_argument("--interval", type=float, default=300, help="Netbase::obs_interval in seconds (default: 300)")
+    compare.add_argument("--model", choices=MODELS, action="append", help="what to compare (default: usual, none)")
+
+    for command in run, compare:
+        command.add_argument("--notices-per-day", metavar="N", type=int, default=10, help="how many are wanted (default: 10)")
+        command.add_argument("--learn-days", metavar="N", type=int, default=14, help="days before the first Notice (default: 14)")
+
+    merge = commands.add_parser("merge", help="print the rows of netbase_parts.log, merged")
+    merge.add_argument("files", nargs="+", metavar="FILE")
+
+    args = parser.parse_args()
+    if args.command == "compare":
+        args.model = args.model or ["usual", "none"]
+    if args.command == "run" and not args.parts and not args.conn:
+        parser.error("run needs --parts, --conn or both")
+    if args.command == "run" and min(args.max_hosts, args.max_pairs) < 1:
+        parser.error("--max-hosts and --max-pairs have to be at least 1")
+    try:
+        globals()["command_" + args.command](args)
+    except BrokenPipeError:
+        # Such as with "| head". Python would complain once more at exit.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
