@@ -139,13 +139,15 @@ print("Hosts that sent more bytes than that:", *more or ["none"])
 @TEST-END-FILE
 
 @TEST-START-FILE contacts.py
-import collections
+import argparse
 
 import learn
 
-found = collections.Counter()
-for *_, (start, source, source_port, server, uid, service, from_inside, to_inside, established) in learn.Connections(["conn.log"]).rows(4e9):
-    if from_inside:
-        found[source] += 1
-print("Contacts of theirs in conn.log:", dict(found) or "none")
+learn.Seen.SIZE = 1 << 20
+args = argparse.Namespace(parts=[], conn=["conn.log"], state=":memory:", notices=None, rows=None, suppressions=None, once=True)
+args.__dict__.update(max_hosts=100, max_pairs=1000, notices_per_day=10, learn_days=0)
+run = learn.Run(args)
+run.read(4e9)
+print("Known from conn.log:", *sorted(run.habits["conn"].hosts))
+print("Contacts of theirs: %d. Ports that they used:" % run.beacons.seen.n, *run.habits["conn"].users or ["none"])
 @TEST-END-FILE

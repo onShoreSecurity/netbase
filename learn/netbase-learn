@@ -27,6 +27,7 @@ import re
 import signal
 import socket
 import sqlite3
+import struct
 import sys
 import time
 import zlib
@@ -833,12 +834,13 @@ class Seen:
     """Roughly, who contacted whom in the last day or two, and which servers many hosts contact, in
     no more than 80 MB."""
 
-    SIZE = 1 << 24  # bytes of each table: one for every server, or eight pairs of host and server
+    SIZE = 1 << 24  # bytes of each table: one for every server, or the bits of the pairs of host and server
+    BITS = struct.Struct(">3I20x")  # three of them for each pair, so that hardly any other has the same
     MANY = 4  # hosts
     MOST = 255  # hosts, there is no telling if there are more
 
     def __init__(self):
-        # The places of the servers depend on it. Who knew it could choose a server with the place of one that
+        # The places of pairs and servers depend on it. Who knew it could choose a server with the place of one that
         # many hosts contact.
         self.key = os.urandom(16)
         # Today and yesterday: whether a host contacted a server, and how many hosts did.
@@ -849,8 +851,9 @@ class Seen:
         self.n = 0  # pairs of today
         self.began = self.day = 0  # when that began, and when the last day did
 
-    def before(self, source, server, now):
-        """Whether the source contacted the server before."""
+    def before(self, source, server, now, begins=True):
+        """Whether the source contacted the server before. If it did, that counts for today, too. *begins* is
+        whether this is certainly a contact. If not, nothing is remembered about a new pair."""
         if now - self.day >= 86400:
             passed = int(now - self.day) // 86400
             self.popular = self.popular.translate(bytes(max(0, i - passed) for i in range(256)))
@@ -859,18 +862,26 @@ class Seen:
             self.pairs = [bytearray(self.SIZE), self.pairs[0]]
             self.hosts = [bytearray(self.SIZE), self.hosts[0]]
             self.n, self.began = 0, now
-        # This is no secret, because nobody has anything from two pairs with the same place.
-        pair = zlib.crc32(" ".join((source, *server)).encode()) % (8 * self.SIZE)
-        byte, bit = pair >> 3, 1 << (pair & 7)
-        if self.pairs[0][byte] & bit:
+        bits = [i % (8 * self.SIZE) for i in self.BITS.unpack(self.digest(source, *server))]
+        if self.has(self.pairs[0], bits):
             return True
-        self.pairs[0][byte] |= bit
-        self.n += 1
-        i = self.place(server)
-        self.hosts[0][i] = min(self.hosts[0][i] + 1, self.MOST)
-        if self.hosts[0][i] >= self.MANY:
-            self.popular[i] = DAYS
-        return bool(self.pairs[1][byte] & bit)
+        known = self.has(self.pairs[1], bits)
+        if known or begins:
+            for i in bits:
+                self.pairs[0][i >> 3] |= 1 << (i & 7)
+            self.n += 1
+            i = self.place(server)
+            self.hosts[0][i] = min(self.hosts[0][i] + 1, self.MOST)
+            if self.hosts[0][i] >= self.MANY:
+                self.popular[i] = DAYS
+        return known
+
+    @staticmethod
+    def has(pairs, bits):
+        for i in bits:
+            if not pairs[i >> 3] & 1 << (i & 7):
+                return False
+        return True
 
     def sources(self, server):
         """How many hosts contacted the server."""
@@ -882,9 +893,11 @@ class Seen:
         return self.popular[self.place(server)] > 0
 
     def place(self, server):
+        return self.BITS.unpack(self.digest(*server))[0] % self.SIZE
+
+    def digest(self, *what):
         # With a CRC, the key would not help: texts of the same length and CRC have it behind any key.
-        place = hashlib.sha256(self.key + " ".join(server).encode()).digest()
-        return int.from_bytes(place[:4], "big") % self.SIZE
+        return hashlib.sha256(self.key + " ".join(what).encode()).digest()
 
 
 class Contacts:
@@ -918,7 +931,8 @@ class Contacts:
         self.last = max(self.last, start)
 
     def runs(self, pause):
-        """For how many seconds there was contact each time, in the last four hours, before a pause as long as that."""
+        """For how many seconds there was contact each time, in the last four hours, before a pause as long as that.
+        One that is up to a slot shorter can count as well."""
         empty = int(pause // self.SLOT) - 1  # so many slots, or one more
         runs = (run.strip("0") for run in format(self.recent, "b").split("0" * empty))
         return [(len(run) - 1) * self.SLOT for run in runs if run]
@@ -938,8 +952,9 @@ class Beacons:
     EACH = 5  # contacts each time, at most, if they are farther apart than that
     SPREAD = 0.35  # half of the gaps differ from the usual one by less than this part of it, see find()
     FEW = 36  # with fewer gaps than that, it has to be two of three
-    PAUSE = 120  # seconds: a server is contacted all the time if there is never as much in between
-    DENSE = 30  # seconds: with less than this in between, it can also stop for a quarter of the time
+    # Seconds, or up to 10 less, see Contacts.runs()
+    PAUSE = 120  # A server is contacted all the time if there is never as much in between.
+    DENSE = 30  # With less than this in between, it can also stop for a quarter of the time.
     LONG = 600  # seconds after which that counts as another contact, see make_room()
     KEEP = 360  # how many contacts with a server are remembered
 
@@ -953,8 +968,9 @@ class Beacons:
         self.now = self.looked = 0
         self.began = self.days = 0  # when the last day of learning began, and how many there were
 
-    def add(self, end, start, source, server, uid):
-        """A connection. The server is a tuple of address, port and protocol."""
+    def add(self, end, start, source, server, uid, begins=True):
+        """A connection. The server is a tuple of address, port and protocol. If it is not certain that it *begins*
+        with a packet of the source, it only counts if there was such a contact before."""
         if end - self.now > DAYS * 86400:
             self.days = 0
         self.now = max(self.now, end)
@@ -962,7 +978,7 @@ class Beacons:
             self.began = self.now
             self.days += 1
         # Most servers are only contacted once. Of those that are common, there is nothing new to say.
-        if not self.seen.before(source, server, self.now) or self.is_common(server):
+        if not self.seen.before(source, server, self.now, begins) or self.is_common(server):
             return
         key = source, server
         contacts = self.series.get(key)
@@ -1398,19 +1414,32 @@ class Connections(Logs):
             if protocol == "udp" and packets != "-":
                 # The packet at which that happens counts for the wrong side, and looks like its answer.
                 state = "SF" if int(packets) > 1 else "S0"
-        # Without the beginning of a connection, it is not certain which side is the client. Anybody can send a host a
-        # packet that it refuses, or that one of its services answers. If it comes from the port of a server, Zeek takes
-        # the host for the client, and the history begins with "^".
-        known = history == "-" or ("S" in history if protocol == "tcp" else "^" not in history)
-        if not known and (int(source_port) < EPHEMERAL or "H" in history or {*"ADF"}.isdisjoint(history)):
-            return None
-        established = known and state in (self.ESTABLISHED if protocol == "tcp" else ("SF",))
+        # Whether the source sent the first packet. With TCP, that has to be a SYN, because Zeek only sees the middle of
+        # a connection that was quiet for five minutes. With UDP, there is a "^" if its port is not that of a server.
+        begins = history == "-" or ("S" in history if protocol == "tcp" else not history.startswith("^"))
+        if not begins and protocol == "udp" and to_inside and not before and service not in ("dns", "ntp"):
+            # The host sent it, from the port of a server. So it is the client, unless this is a late answer.
+            begins = None
+            source, source_port, server, port = server, port, source, source_port
+            from_inside, to_inside = to_inside, from_inside
+        if begins is False:
+            # Either side can be the client. Anybody can send a host a packet that it refuses, or that one of its
+            # services answers.
+            if to_inside:
+                if from_inside:
+                    return None
+                history = history.swapcase()
+                source, source_port, server, port = server, port, source, source_port
+                from_inside, to_inside = True, False
+            if {*"ADF"}.isdisjoint(history):
+                return None
+        established = state == "SF" if protocol == "udp" else begins and state in self.ESTABLISHED
         start = seconds(start)
         # It is logged when it is over.
         end = start + (float(length) if length != "-" else 0)
         if not end >= 0:
             raise ValueError("no time")
-        return end, end, (start, source, source_port, (server, port, protocol), uid, service, from_inside, to_inside, established)
+        return end, end, (start, source, source_port, (server, port, protocol), uid, service, from_inside, to_inside, established, begins)
 
 
 def seconds(text):
@@ -2065,26 +2094,35 @@ class Run:
                             value = shown.rpartition("_")[0] if kind == "software" else shown
                             habits.add(interval[0], host, kind, address, value, shown)
 
-    def connect(self, end, start, source, source_port, server, uid, service, from_inside, to_inside, established):
-        """A connection from or to an internal host."""
+    def connect(self, end, start, source, source_port, server, uid, service, from_inside, to_inside, established, begins=True):
+        """A connection from or to an internal host. *begins* is whether that sent the first packet, or None if the
+        packet can also be the late answer of a server."""
         habits = self.habits["conn"]
         if not habits.begin(end):
             warn_of_old("Connections", end)
             return
         self.tell("conn")
-        # DNS and NTP are regular by nature.
-        if from_inside and not to_inside and service not in ("dns", "ntp"):
-            self.beacons.add(end, start, source, server, uid)
         address, port, protocol = server
-        if established and protocol == "udp" and int(port) >= EPHEMERAL > int(source_port):
-            # From the port of a service to a random one: that is the late answer of a server, if it is one.
+        if protocol == "udp" and begins is not False:
+            # If others contacted the host on that port, this looks like the late answer of a server.
             host = habits.hosts.get(host_of(source))
-            established = not (host and source_port in host.asked)
-        if established and to_inside:
+            if host and source_port in host.asked:
+                if begins is None:
+                    return
+                established = False
+        # DNS and NTP are regular by nature.
+        if not to_inside and service not in ("dns", "ntp"):
+            self.beacons.add(end, start, source, server, uid, begins is not False)
+        if not established:
+            return
+        if begins is False:
+            # It answers the first packet, which was from the other side.
+            address, port, from_inside, to_inside = source, source_port, False, True
+        if to_inside:
             host = habits.meet(address, opens=False)
             if host and protocol == "udp" and int(port) < EPHEMERAL:
                 habits.remember("asked", host.asked, port)
-        if established and from_inside:
+        if from_inside:
             value = shown = port + "/" + protocol
             if int(port) >= EPHEMERAL:
                 if protocol == "udp" and int(port) != WIREGUARD:

@@ -142,6 +142,7 @@ Every minute for a day: 10.1.0.1 to 8.8.1.1 every 60 s after 4.0 h
 Pairs that are watched after that: 1 from minute 1201.0
 Every 5 minutes by the clock, up to 2 minutes early or late: 10.1.0.1 to 8.8.1.1 every 291 s after 4.0 h
 Contacted before: False True True True True
+If these may be no contacts: False False of 0 hosts
 Of 1 hosts, so popular: False
 Of 2 hosts, so popular: False
 Of 2 hosts, so popular: False
@@ -154,8 +155,8 @@ Day 40: of 0 hosts, popular: False
 Servers with the same place, for 100 keys: 0. Different places: 100
 Different keys: 3
 Of 300 hosts: 255
-After a scan of 100 servers: 101 and 0 pairs. Taken for known ones: 0
-After a scan of 300 servers: 99 and 201 pairs. Taken for known ones: 4
+After a scan of 100 servers: 300 and 0 bits. Taken for known ones: 0
+After a scan of 300 servers: 296 and 584 bits. Taken for known ones: 1
 Once an hour, nothing happens for some minutes:
   Every 5 s, and a pause of 2.5 minutes: 10.1.0.1 to 8.8.1.1 all the time after 4.0 h
   Every 5 s, and a pause of 14 minutes: 10.1.0.1 to 8.8.1.1 all the time after 4.0 h
@@ -173,3 +174,11 @@ Once an hour, nothing happens for some minutes:
 At random times, 15 s apart on average, and one pause of 12 minutes after 3.2 hours: 10.1.0.1 to 8.8.1.1 all the time after 7.0 h
 Every 20 s, and nothing for 100 s after one of eight of them: 10.1.0.1 to 8.8.1.1 every 20 s after 4.0 h
 At random times, but never more than 110 s apart: 10.1.0.1 to 8.8.1.1 all the time after 4.0 h
+A connection that is quiet for longer than five minutes is another one after that, of which nobody sees the beginning:
+  Opened by the host: 10.1.0.1 to 8.8.1.1 every 360 s after 4.0 h
+  Not opened by the host: none
+  Another host opened one: none
+  The host opened one to another port: none
+  Opened yesterday: 10.1.0.1 to 8.8.1.1 every 360 s after 44.0 h
+  Opened the day before yesterday: none
+  Opened then, and used every day: 10.1.0.1 to 8.8.1.1 every 360 s after 150.0 h

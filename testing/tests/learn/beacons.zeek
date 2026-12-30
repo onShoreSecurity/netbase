@@ -1,4 +1,4 @@
-# @TEST-DOC: Beacons among ordinary traffic are found in the logs of four processes, whatever the format of the logs, and nothing else is.
+# @TEST-DOC: Beacons among ordinary traffic are found in the logs of four processes, whatever the format of the logs, and nothing else is, whatever somebody outside does.
 # @TEST-EXEC: python3 traffic.py
 # @TEST-EXEC: sh -c 'mkdir 0 && cd 0 && zeek -C -r ../0.pcap "$1"' sh %INPUT
 # @TEST-EXEC: sh -c 'mkdir 1 && cd 1 && zeek -C -r ../1.pcap "$1" LogAscii::use_json=T' sh %INPUT
@@ -22,7 +22,7 @@ beacon=8.8.3.99:5000/tcp
 @TEST-START-FILE traffic.py
 import random
 import struct
-from tracegen import Trace
+from tracegen import ACK, PSH, Trace
 
 # Addresses for documentation would not do: they are local for Zeek.
 BEGIN = 1700000000
@@ -72,6 +72,28 @@ beacon(28 * HOUR, 300, 0, 7, ("8.8.2.53", 53), query, answer, protocol="udp")
 beacon(28 * HOUR, 300, 0, 7, ("8.8.2.54", 123), b"\x23" + bytes(47), b"\x24\1" + bytes(46), protocol="udp")
 # Inside the network, or to it
 beacon(28 * HOUR, 300, 0, 7, ("10.1.0.99", 443))
+
+# These connections stay open, but are quiet for so long that Zeek only sees the middle of them. The host opened the
+# first one, and somebody outside the second one, from the port of a server.
+HELLO = b"hello"
+for client, server in (("10.1.0.20", 5000), ("8.8.4.1", 8443)), (("8.8.4.2", 443), ("10.1.0.21", 40000)):
+    t.tcp(BEGIN + 28 * HOUR, client, server, HELLO, HELLO, close=False)
+    for i in range(1, 60):
+        said = 2 + 5 * i
+        t.segment(BEGIN + 28 * HOUR + 360 * i, client, server, PSH | ACK, said, said, HELLO)
+        t.segment(BEGIN + 28 * HOUR + 360 * i + 0.01, server, client, PSH | ACK, said, said + 5, HELLO)
+# With UDP, Zeek always takes the side with port 443 for the server. The first one of these hosts is a client. The others
+# only answer, and the last one says something once more after two minutes.
+for i in range(60):
+    at = BEGIN + 28 * HOUR + 300 * i
+    for client, server in (
+        (("10.1.0.22", 443), ("8.8.4.3", 50000)),
+        (("8.8.4.4", 443), ("10.1.0.23", 40000)),
+        (("8.8.4.5", 50000), ("10.1.0.24", 443)),
+    ):
+        t.udp(at, client, server, HELLO)
+        t.udp(at + 0.01, server, client, HELLO)
+    t.udp(at + 120, server, client, HELLO)
 
 # Contacts at random times
 for host in range(1, 20):

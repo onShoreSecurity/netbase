@@ -35,7 +35,15 @@ print("A contact:", *read(json.dumps(row))[0])
 def show(**change):
     contacts, hosts, ports = read(json.dumps({**row, **change}))
     what = ", ".join("%s: %s" % x for x in change.items()) or "The same"
-    print("  %s: %s of %s using %s" % (what, "a contact" if contacts else "nothing", " ".join(hosts) or "nobody", " ".join(ports) or "nothing"))
+    print("  %s: %s of %s using %s" % (what, contact(contacts), " ".join(hosts) or "nobody", " ".join(ports) or "nothing"))
+
+
+def contact(contacts):
+    """Another contact is one that only counts if the host contacted the server before."""
+    for _, _, source, server, _, begins in contacts:
+        who = "" if source == row["id.orig_h"] else " by the other side, to port " + server[1]
+        return ("a contact" if begins else "another contact") + who
+    return "nothing"
 
 
 print("What counts:")
@@ -57,15 +65,22 @@ for history in "ShADadFf", "SADadFf", "ShADadR", "^hADadFf", "FsHadADf", "HadADf
 show(history="Hs^ADadFf")
 for state, history in ("S0", "S"), ("S1", "^hA"), ("SH", "F"):
     show(conn_state=state, history=history)
-print("If nobody saw how it began, only the port of the client says that it is one:")
+INBOUND = {"local_orig": False, "local_resp": True}
+print("If nobody saw how it began, neither the ports nor the first packet say which side is the client:")
 for history in "ShADadFf", "DadAFf", "^dDaAfF":
     for port in 32767, 32768:
         show(**{"history": history, "id.orig_p": port})
-# It can be either side then. The first packet was from this one.
-show(**{"history": "DadAFf", "id.resp_p": 40000})
-print("Somebody outside can make Zeek believe that the host contacts them. It only refuses, or does nothing:")
-for state, history in ("RSTO", "^hR"), ("OTH", "^aR"), ("REJ", "Hr"), ("RSTO", "^hadfR"), ("SHR", "^hadf"):
+        show(**{"history": history, "id.orig_p": port}, **INBOUND)
+show(history="DadAFf", local_resp=True)
+print("Somebody outside sends something without a connection. The host does nothing, or only refuses that:")
+for state, history in ("RSTO", "^hR"), ("OTH", "^aR"), ("REJ", "HR"), ("RSTO", "^hadfR"), ("SHR", "^hadf"), ("OTH", "R"):
     show(conn_state=state, history=history)
+for state, history in ("REJ", "Hr"), ("RSTRH", "Ar"), ("RSTRH", "HADFr"), ("OTH", "HADF"), ("OTH", "^r"):
+    show(conn_state=state, history=history, **INBOUND)
+print("It does more than that:")
+for letter in "ADF":
+    show(conn_state="OTH", history="^d" + letter)
+    show(conn_state="OTH", history="D" + letter.lower(), **INBOUND)
 print("With UDP:")
 row.update({"proto": "udp"})
 for state in "SF", "S0", "S1", "SHR":
@@ -77,30 +92,45 @@ show(history="^dD")
 for history in "Dd", "^dD":
     for port in 32767, 32768:
         show(**{"history": history, "id.orig_p": port})
+print("  Zeek takes the side with port 443 for the server, but that is the host, which sent the first packet:")
+for service in "-", "dns", "ntp":
+    for history, state in ("^d", "SHR"), ("^dD", "SF"):
+        show(history=history, conn_state=state, service=service, **INBOUND)
+show(history="^dD", service="-", local_resp=True)
 row.update({"service": "-"})
 for ports in (53, 40000), (32767, 32768), (40000, 32767), (32768, 65535), (123, 123), (40000, 51820), (51820, 51820):
     show(**dict(zip(("id.orig_p", "id.resp_p"), ports)))
-print("From port 5000 to 40000. That can be the late answer of a server:")
-answer = {**row, "id.orig_p": 5000, "id.resp_p": 40000}
 DAY = 86400
-question = {**row, "id.orig_h": "8.8.1.1", "id.resp_h": "10.1.0.1", "id.resp_p": 5000, "local_orig": False, "local_resp": True}
 
 
 def reply(what, *questions, **change):
     rows = [{**question, **more} for more in questions] + [{**answer, **change}]
-    print("  %s: %s" % (what, " ".join(read(*map(json.dumps, rows), now=5 * DAY)[2]) or "nothing new"))
+    contacts, _, ports = read(*map(json.dumps, rows), now=5 * DAY)
+    print("  %s: %s using %s" % (what, contact(contacts), " ".join(ports) or "nothing new"))
 
 
-reply("Nobody asked")
-reply("And nobody answers", conn_state="S0")
-reply("Somebody asked", {})
-reply("Another internal host did", {"id.orig_h": "10.1.0.2", "local_orig": True})
-reply("It did not answer then", {"conn_state": "S0"})
-reply("On another port", {"id.resp_p": 5001})
-reply("Another host", {"id.resp_h": "10.1.0.2"})
-reply("With TCP", {"proto": "tcp"})
-reply("And the answer is with TCP", {}, proto="tcp")
-reply("Somebody answered, although nobody asked", {"history": "^dD", "id.orig_p": 53})
+question = {**row, "id.orig_h": "8.8.1.1", "id.resp_h": "10.1.0.1", "local_orig": False, "local_resp": True}
+# In the second case, Zeek takes the sender for the server, because of its port.
+for port in 5000, 443:
+    print("From port %d to 40000. That can be the late answer of a server:" % port)
+    question["id.resp_p"] = port
+    answer = {**row, "id.orig_p": port, "id.resp_p": 40000}
+    if port == 443:
+        answer = {**question, "id.orig_p": 40000, "history": "^dD"}
+    reply("Nobody asked")
+    reply("And nobody answers", conn_state="S0", history=answer.get("history", "D").replace("D", ""))
+    reply("Somebody asked", {})
+    reply("And nobody answers", {}, conn_state="S0", history=answer.get("history", "D").replace("D", ""))
+    reply("Another internal host did", {"id.orig_h": "10.1.0.2", "local_orig": True})
+    reply("It did not answer then", {"conn_state": "S0"})
+    reply("On another port", {"id.resp_p": 5001})
+    reply("Another host", {"id.resp_h": "10.1.0.2"})
+    reply("With TCP", {"proto": "tcp"})
+    reply("Two days before", {}, ts=100 + 2 * DAY)
+question["id.resp_p"] = 5000
+answer = {**row, "id.orig_p": 5000, "id.resp_p": 40000}
+print("More about port 5000:")
+reply("The answer is with TCP", {}, proto="tcp")
 from_here = {"history": "D^D", "id.orig_h": "10.1.0.1", "id.resp_h": "8.8.1.1", "local_orig": True, "local_resp": False}
 reply("The first message was an answer from that port, too", {**from_here, "id.orig_p": 5000})
 reply("The answer goes to a low port", {}, **{"id.resp_p": 32767})
@@ -108,10 +138,14 @@ reply("The answer goes to the lowest high port", {}, **{"id.resp_p": 32768})
 reply("It goes to 51820", {}, **{"id.resp_p": 51820})
 v6 = "2003::a1b2:c3d4:e5f6:1"
 reply("With an IPv6 address that has a random end", {"id.resp_h": v6}, **{"id.orig_h": v6})
-reply("It is from a high port", {"id.resp_p": 32768}, **{"id.orig_p": 32768})
+reply("It is from the highest low port", {"id.resp_p": 32767}, **{"id.orig_p": 32767})
+reply("It is from the lowest high port", {"id.resp_p": 32768}, **{"id.orig_p": 32768})
 reply("A day later", {}, ts=100 + DAY)
 reply("Two days later", {}, ts=100 + 2 * DAY)
 reply("Two days later, asked again in between", {}, {"ts": 100 + DAY}, ts=100 + 2 * DAY)
+from_443 = {**from_here, "id.orig_p": 5000, "id.resp_p": 443, "history": "^dD"}
+reply("Asked from port 443", from_443)
+reply("Two days later, asked from port 443 in between", {}, {**from_443, "ts": 100 + DAY}, ts=100 + 2 * DAY)
 learn.Habits.MOST = 3
 four = [{"id.resp_p": port} for port in (5000, 5001, 5002, 5000, 5003, 40000, 40001)]
 for port in 5000, 5001, 5002:
@@ -119,11 +153,11 @@ for port in 5000, 5001, 5002:
 print("If the first message is an answer, the DNS analyzer exchanges the two sides. Before that, they were right:")
 row.update({"id.orig_p": 53, "id.resp_p": 50000})
 print("  Somebody outside had begun:")
-for history in "D^", "D^D", "D^dD", "d^D", "^d^D", "^dD":
+for history in "D^", "D^D", "D^dD", "d^D", "^d^D":
     show(history=history)
 row.update({"local_orig": False, "local_resp": True})
 print("  The host had:")
-for history in "D^", "D^D", "D^dD", "d^D", "^d^D", "^dD":
+for history in "D^", "D^D", "D^dD", "d^D", "^d^D":
     show(history=history)
 for history in "ShAD^aDd", "Hs^AD^aDd", "DA^dD":
     show(proto="tcp", history=history)

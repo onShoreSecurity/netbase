@@ -46,8 +46,8 @@ def found(what, connections, others=True, learning=0, notices=100, places=500000
     if others:
         hours = range(int(max(end for end, *_ in connections) / HOUR) + 1)
         connections += [x for i in hours for x in at([i * HOUR], ("8.7.%d.%d" % divmod(i, 256), "443", "tcp"), "10.1.0.99")]
-    for n, (end, start, source, server) in enumerate(sorted(connections)):
-        beacons.add(BEGIN + end, BEGIN + start, source, server, "C%d" % n)
+    for n, (end, start, source, server, *begins) in enumerate(sorted(connections)):
+        beacons.add(BEGIN + end, BEGIN + start, source, server, "C%d" % n, *begins)
         if beacons.now // HOUR > beacons.looked // HOUR:
             news = beacons.look(learning=beacons.now < BEGIN + learning, **options)
             for source in list(news)[:notices]:
@@ -319,6 +319,7 @@ found("Every 5 minutes by the clock, up to 2 minutes early or late", at(sorted(t
 
 seen = learn.Seen()
 print("Contacted before:", *(seen.before("10.1.0.1", WEB, t) for t in (0, 1, DAY + 2, 3 * DAY, 5 * DAY)))
+print("If these may be no contacts:", *(seen.before("10.1.0.0", OTHER, 5 * DAY, begins=False) for _ in range(2)), "of", seen.sources(OTHER), "hosts")
 for i in range(5):
     print("Of", seen.sources(WEB), "hosts, so popular:", seen.is_popular(WEB))
     seen.before("10.1.0.%d" % i, WEB, 5 * DAY)
@@ -339,14 +340,14 @@ for i in range(300):
     seen.before("10.1.%d.%d" % divmod(i, 256), WEB, 0)
 print("Of 300 hosts:", seen.sources(WEB))
 seen = learn.Seen()
-seen.SIZE = 1000
+seen.SIZE, seen.key = 1000, bytes(16)
 seen.before("10.1.0.1", WEB, 0)
 again = 0
 for i in range(300):
     again += seen.before("10.1.0.1", ("8.8.%d.%d" % divmod(i, 256), "443", "tcp"), 0)
     if i in (99, 299):
         n, before = (sum(bin(byte).count("1") for byte in pairs) for pairs in seen.pairs)
-        print("After a scan of %d servers: %d and %d pairs. Taken for known ones: %d" % (i + 1, n, before, again))
+        print("After a scan of %d servers: %d and %d bits. Taken for known ones: %d" % (i + 1, n, before, again))
 
 print("Once an hour, nothing happens for some minutes:")
 for period, minutes in (5, 2.5), (5, 14), (5, 17), (10, 10), (14, 10), (15, 10), (29, 10), (29, 17), (60, 10), (60, 17):
@@ -365,3 +366,19 @@ quick = [0]
 while quick[-1] < 5 * HOUR:
     quick.append(quick[-1] + random.expovariate(1 / 70) % 110)
 found("At random times, but never more than 110 s apart", at(quick))
+
+
+def middle(times, **options):
+    """Nobody saw how these connections began."""
+    return [(*x, False) for x in at(times, **options)]
+
+
+print("A connection that is quiet for longer than five minutes is another one after that, of which nobody sees the beginning:")
+kept = [*every(360, 360, 5 * HOUR)]
+found("  Opened by the host", at([0]) + middle(kept))
+found("  Not opened by the host", middle(kept))
+found("  Another host opened one", at([0], source="10.1.0.2") + middle(kept))
+found("  The host opened one to another port", at([0], (WEB[0], "80", "tcp")) + middle(kept))
+found("  Opened yesterday", at([0]) + middle([t + 1.7 * DAY for t in kept]))
+found("  Opened the day before yesterday", at([0]) + middle([t + 2.1 * DAY for t in kept]))
+found("  Opened then, and used every day", at([0]) + middle([t * DAY for t in range(1, 6)]) + middle([t + 6.1 * DAY for t in kept]))
