@@ -1,7 +1,7 @@
 # @TEST-DOC: Only hosts that sent something get an observation, and multicast or broadcast addresses are no peers.
 # @TEST-EXEC: python3 traffic.py
 # @TEST-EXEC: zeek -C -r traffic.pcap %INPUT
-# @TEST-EXEC: rows netbase.log address total_conns int_host_cnt ext_host_cnt int_port_cnt ext_port_cnt int_resp_conns weirds_sent weirds_recvd >rows
+# @TEST-EXEC: rows netbase.log address total_conns int_host_cnt ext_host_cnt int_port_cnt ext_port_cnt int_resp_conns int_orig_bytes_sent out_orig_bytes_sent inbound_server_bytes_sent weirds_sent weirds_recvd >rows
 # @TEST-EXEC: btest-diff rows
 
 @load netbase

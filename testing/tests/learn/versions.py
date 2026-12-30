@@ -46,8 +46,8 @@ make("state.db", VERSION, "something")
 start("state.db")
 show("state.db")
 print("Earlier versions:")
-again = (2, "a little"), (1, "less"), (2, "more"), (2, "most"), (3, "even more"), (4, "almost everything"), (5, "all of it"), (6, "nearly the same")
-for version, knows in again:
+again = (2, "a little"), (1, "less"), (2, "more"), (2, "most"), (3, "even more"), (4, "almost everything"), (5, "all of it")
+for version, knows in (*again, (6, "nearly the same"), (7, "all but one thing")):
     make("state.db", version, knows)
     start("state.db")
 show(*sorted(glob.glob("state.db*")))

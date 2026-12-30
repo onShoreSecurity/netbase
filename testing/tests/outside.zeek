@@ -1,4 +1,4 @@
-# @TEST-DOC: Whatever somebody outside sends, a host that only answers or refuses it does not look like a client, and there is no row for an address where nobody is.
+# @TEST-DOC: Whatever somebody outside sends, a host that only answers or refuses it does not look like a client, there is no row for an address where nobody is, and all bytes that a host sends count.
 # @TEST-EXEC: python3 traffic.py
 # @TEST-EXEC: geoip
 # @TEST-EXEC: zeek -C -r traffic.pcap %INPUT
@@ -12,6 +12,8 @@ redef Site::local_nets += { 10.0.0.0/8 };
 redef mmdb_dir = ".";
 
 @TEST-START-FILE traffic.py
+import collections
+import json
 import struct
 from itertools import product
 
@@ -104,11 +106,21 @@ for packets, times, peer, address, host in cases([*product((0, 3, 8, 11, 13, 14)
         if answer is not None and host != "nobody":
             t.ip(at + 0.01, address, peer[0], 1, bytes([answer, 0, 0, 0, 0, 1, 0, 1]) + b"ping")
 t.write("traffic.pcap")
+
+# What is in the packets after the headers of IP, and of TCP, UDP or ICMP
+sent = collections.Counter()
+for _, frame in t.frames:
+    sent[".".join(map(str, frame[26:30]))] += len(frame) - 34 - (20 if frame[23] == 6 else 8)
+with open("sent.json", "w") as f:
+    json.dump(sent, f)
 @TEST-END-FILE
 
 @TEST-START-FILE fields.py
 import collections
+import json
 
+with open("sent.json") as f:
+    sent = json.load(f)
 fields = collections.defaultdict(set)
 for line in open("netbase.log"):
     values = line.rstrip("\n").split("\t")
@@ -118,9 +130,12 @@ for line in open("netbase.log"):
         row = dict(zip(names, values))
         # Zeek 5 has no weirds about some of the packets.
         fields[row["address"]] |= {name for name, x in row.items() if x not in ("0", "-", "(empty)", "F") and not name.startswith("weirds")}
+        sent[row["address"]] -= int(row["out_orig_bytes_sent"]) + int(row["inbound_server_bytes_sent"])
 print("What there is to say about the addresses:")
 for address in sorted(fields):
     print(address, *sorted(fields[address] - {"address", "starttime", "endtime"}))
+more = [address for address in sent if address.startswith("10.") and sent[address] > 0]
+print("Hosts that sent more bytes than that:", *more or ["none"])
 @TEST-END-FILE
 
 @TEST-START-FILE contacts.py

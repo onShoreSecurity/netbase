@@ -60,9 +60,14 @@ export {
         int_resp_conns: count &default=0 &log;
         ## Count of inbound (external -> internal) conns this IP responded to as a server
         inbound_server_conns: count &default=0 &log;
-        ## Sum of bytes sent as originator in internal conns
+        ## Sum of bytes sent to external hosts as responder, or as originator if this IP only refused something.
+        ## With out_orig_bytes_sent, these are all bytes that it sent to external hosts.
+        inbound_server_bytes_sent: count &default=0 &log;
+        ## Sum of bytes received from external hosts in these conns
+        inbound_server_bytes_rcvd: count &default=0 &log;
+        ## Sum of bytes sent as originator in internal conns, or as responder if the originator has no row of its own
         int_orig_bytes_sent: count &default=0 &log;        
-        ## Sum of bytes received as originator in internal conns 
+        ## Sum of bytes received in these conns
         int_orig_bytes_rcvd: count &default=0 &log;        
         ## Sum of bytes sent as originator in external conns
         out_orig_bytes_sent: count &default=0 &log;        
@@ -156,6 +161,16 @@ export {
     const long_conn_threshold: interval = 1 hr &redef;
 }
 
+# Adds what one side of a connection sent and received to its observables.
+function add_bytes(obs: set[observable], name: string, c: connection, by: endpoint, other: endpoint)
+    {
+    if ( by?$size && by$size > 0 )
+        add obs[[$name=name + "_sent", $val=cat(bytes_sent(c, by))]];
+
+    if ( other?$size && other$size > 0 )
+        add obs[[$name=name + "_rcvd", $val=cat(bytes_sent(c, other))]];
+    }
+
 # Function to gather flow stats for IPs in a given connection.  The originator and the responder are
 # what they are here, whatever the connection says about it.
 function Netbase::get_flow_obs(c: connection, orig: addr, by_orig: endpoint, resp: addr, resp_p: port, by_resp: endpoint)
@@ -184,7 +199,7 @@ function Netbase::get_flow_obs(c: connection, orig: addr, by_orig: endpoint, res
                       get_port_transport_proto(resp_p) == udp;
 
     # If the originator contacts nobody here, what is sent still counts for it, and how long that takes.
-    # But if it only sends a SYN-ACK, a RST or an ICMP error, there is nothing to count.
+    # But if it only sends a SYN-ACK, a RST or an ICMP error, that is an answer, as if it were the responder.
     local contact = Netbase::is_contact(c);
 
     # Flows to multicast or broadcast addresses have no peer to speak of. They only count
@@ -211,12 +226,6 @@ function Netbase::get_flow_obs(c: connection, orig: addr, by_orig: endpoint, res
                 add pkg[orig][[$name="long_conns"]];
             }
 
-        if ( by_orig?$size )
-            add pkg[orig][[$name="out_orig_bytes_sent", $val=cat(bytes_sent(c, by_orig))]];
-            
-        if ( by_resp?$size )
-            add pkg[orig][[$name="out_orig_bytes_rcvd", $val=cat(bytes_sent(c, by_resp))]];
-            
         if ( by_orig?$num_pkts )
             add pkg[orig][[$name="out_orig_pkts_sent", $val=cat(by_orig$num_pkts)]];
             
@@ -274,16 +283,6 @@ function Netbase::get_flow_obs(c: connection, orig: addr, by_orig: endpoint, res
             if ( contact && c?$service && |c$service| > 0 )
                 add pkg[orig][[$name="int_to_service"]];
 
-            if ( by_orig?$size )
-                {
-                add pkg[orig][[$name="int_orig_bytes_sent", $val=cat(bytes_sent(c, by_orig))]];
-                }
-
-            if ( by_resp?$size )
-                {
-                add pkg[orig][[$name="int_orig_bytes_rcvd", $val=cat(bytes_sent(c, by_resp))]];
-                }
-
             if ( by_orig?$num_pkts )
                 {
                 add pkg[orig][[$name="int_orig_pkts_sent", $val=cat(by_orig$num_pkts)]];
@@ -323,6 +322,16 @@ function Netbase::get_flow_obs(c: connection, orig: addr, by_orig: endpoint, res
         add pkg[resp][[$name="inbound_server_conns"]];
         add pkg[resp][[$name="ext_clients", $val=cat(orig)]];
         }
+
+    # Every byte that a host sends counts somewhere, whoever contacted whom.  If both are internal, that is where the
+    # originator is, unless that one sent nothing.
+    if ( do_orig && resp !in non_host_addrs )
+        add_bytes(pkg[orig], is_internal(resp) ? "int_orig_bytes" : has_peer ? "out_orig_bytes" : "inbound_server_bytes",
+                  c, by_orig, by_resp);
+    if ( do_resp && ! is_internal(orig) )
+        add_bytes(pkg[resp], "inbound_server_bytes", c, by_resp, by_orig);
+    else if ( do_resp && ! do_orig )
+        add_bytes(pkg[resp], "int_orig_bytes", c, by_resp, by_orig);
 
     # Now check the service field
     local is_client = do_orig && contact;
@@ -554,6 +563,12 @@ event Netbase::add_observables(ip: addr, obs: set[observable])
                 break;
             case "inbound_server_conns":
                 ++observations[ip]$inbound_server_conns;
+                break;
+            case "inbound_server_bytes_sent":
+                observations[ip]$inbound_server_bytes_sent = observations[ip]$inbound_server_bytes_sent + to_count(o$val);
+                break;
+            case "inbound_server_bytes_rcvd":
+                observations[ip]$inbound_server_bytes_rcvd = observations[ip]$inbound_server_bytes_rcvd + to_count(o$val);
                 break;
             case "int_orig_bytes_sent":
                 observations[ip]$int_orig_bytes_sent = observations[ip]$int_orig_bytes_sent + to_count(o$val);

@@ -1,4 +1,4 @@
-# @TEST-DOC: If Zeek does not see how a connection begins, as after a restart, a server is not taken for the client of its clients.  What a host refuses is no contact.
+# @TEST-DOC: If Zeek does not see how a connection begins, as after a restart, a server is not taken for the client of its clients.  What a host refuses is no contact.  All bytes that it sends count.
 # @TEST-EXEC: python3 traffic.py
 # @TEST-EXEC: geoip
 # @TEST-EXEC: zeek -C -r traffic.pcap %INPUT
@@ -122,6 +122,20 @@ t.segment(1044.2, ("8.8.8.8", 50000), ("10.1.0.28", 53), ACK | PSH, 2, 2, tcp_an
 for somebody, host in (outside, "10.1.0.29"), (("10.1.0.27", 53), "10.1.0.46"):
     t.udp(1045, somebody, (host, 9999), b"hello")
     t.udp(1045.1, (host, 9999), somebody, answer)
+
+# These send something in ways that make them look like servers: with a SYN-ACK, from port 514 or 53 with UDP, also to a
+# host inside that says nothing, and with a server that answers a SYN with a SYN.
+t.segment(1050, ("10.1.0.50", 8443), ("8.8.8.8", 50000), SYN | ACK, 1, 1, b"hello")
+for i in range(2):
+    t.udp(1051 + i / 10, ("10.1.0.52", 514), ("8.8.8.8", 50000 + i), b"hello")
+    t.udp(1051.05 + i / 10, ("8.8.8.8", 50000 + i), ("10.1.0.52", 514), b"hi")
+t.udp(1052, ("10.1.0.48", 53), ("10.1.0.49", 50000), b"hello")
+host, server = ("10.1.0.51", 50000), ("8.8.8.8", 4444)
+for i, (side, flags, seq, ack, payload) in enumerate([
+    (0, SYN, 1000, 0, b""), (1, SYN, 5000, 0, b""), (0, SYN | ACK, 1000, 5001, b""), (1, ACK, 5001, 1001, b""),
+    (0, ACK | PSH, 1001, 5001, b"hello"), (1, ACK, 5001, 1006, b""), (0, ACK | FIN, 1006, 5001, b""), (1, ACK | FIN, 5001, 1007, b""),
+]):
+    t.segment(1053 + i / 100, *(host, server)[:: -1 if side else 1], flags, seq, ack, payload)
 t.write("traffic.pcap")
 @TEST-END-FILE
 

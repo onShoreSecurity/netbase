@@ -41,6 +41,8 @@ NOT_COUNTED = {"address", "starttime", "endtime", *LOGGED_SETS}
 FIELDS = {
     "out_orig_bytes_sent": (100e3, "sent {} to external hosts"),
     "out_orig_bytes_rcvd": (100e3, "received {} from external hosts"),
+    "inbound_server_bytes_sent": (100e3, "sent {} to external hosts in connections that it was not seen to open"),
+    "inbound_server_bytes_rcvd": (100e3, "received {} from external hosts in connections that it was not seen to open"),
     "int_orig_bytes_sent": (100e3, "sent {} to internal hosts"),
     "int_orig_bytes_rcvd": (100e3, "received {} from internal hosts"),
     "ext_host_cnt": (10, "contacted {} external hosts"),
@@ -1424,7 +1426,7 @@ def seconds(text):
 class State:
     """Keeps what was learned in an SQLite database, for the next start."""
 
-    VERSION = 7  # to be changed with the tables or Connections.FIELDS, or with what they mean
+    VERSION = 8  # to be changed with the tables or Connections.FIELDS, or with what they mean
     TABLES = {
         "about": "key PRIMARY KEY, value",
         "logs": "kind, path, inode, at, last, columns, PRIMARY KEY (kind, path)",
@@ -2267,7 +2269,7 @@ def command_compare(args):
         a_day[model] = sum(min(n, Notices.TIMES * args.notices_per_day) for n in notices.values()) / max(1, len(notices))
 
     print("What it takes in one interval to be reported, in half of all cases / in nine of ten:")
-    print(" " * 22 + "".join("%22s" % model for model in args.model))
+    print(" " * 26 + "".join("%22s" % model for model in args.model))
     for field in FIELDS:
         row = []
         for model in args.model:
@@ -2276,8 +2278,8 @@ def command_compare(args):
                 # The least whole number that is above the limit
                 values = [math.floor(round(value, 6)) + 1 for value in values]
             row.append(" / ".join(amount(field, values[int(q * len(values))]) for q in (0.5, 0.9)) if values else "-")
-        print("%-22s" % field + "".join("%22s" % x for x in row))
-    print("%-22s" % "Notices a day" + "".join("%22.1f" % a_day[model] for model in args.model))
+        print("%-26s" % field + "".join("%22s" % x for x in row))
+    print("%-26s" % "Notices a day" + "".join("%22.1f" % a_day[model] for model in args.model))
 
 
 def intervals_in(paths, length):
